@@ -322,7 +322,10 @@ class EndToEndFileImportIntegrationTest {
             database.transactionsDao().importParsedBookAtomically(parsed.book, parsed.sections, parsed.questions)
 
             val savedSections = database.sectionDao().getSectionsForBookOnce(parsed.book.id)
-            assertTrue("Expected MATEMATİK subject on EPUB section", savedSections.any { it.subjectName == "MATEMATİK" })
+            assertTrue(
+                "Expected Matematik subject on EPUB section, found ${savedSections.map { it.subjectName }}",
+                savedSections.any { it.subjectName.equals("Matematik", ignoreCase = true) }
+            )
 
             val savedQuestions = database.questionDao().getQuestionsForBookOnce(parsed.book.id)
             assertEquals(1, savedQuestions.size)

@@ -15,6 +15,9 @@ import com.engelsizhazirlik.app.R
 import com.engelsizhazirlik.app.data.local.DatabaseTransactionsDao
 import com.engelsizhazirlik.app.data.preferences.UserPreferencesRepository
 import com.engelsizhazirlik.app.data.remote.llm.LlmRouter
+import com.engelsizhazirlik.app.domain.model.ImportSectionSummary
+import com.engelsizhazirlik.app.domain.model.ImportSummaryReport
+import com.engelsizhazirlik.app.domain.model.SectionType
 import com.engelsizhazirlik.app.parser.BookStructureParser
 import com.engelsizhazirlik.app.parser.DocxExtractor
 import com.engelsizhazirlik.app.parser.EpubExtractor
@@ -25,12 +28,15 @@ import com.engelsizhazirlik.app.parser.TxtExtractor
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.Locale
 
 /**
  * Background book importer supporting 200-500 page PDF/DOCX/EPUB/TXT files reliably on Android 14/15
- * using FOREGROUND_SERVICE_TYPE_DATA_SYNC and batched progress notifications.
+ * using FOREGROUND_SERVICE_TYPE_DATA_SYNC, chunked multimodal LLM parsing across all 5 providers,
+ * smart offline ML Kit OCR fallback, and an accessible ImportSummaryReport.
  */
 @HiltWorker
 class BookImportWorker @AssistedInject constructor(
@@ -41,6 +47,8 @@ class BookImportWorker @AssistedInject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val llmRouter: LlmRouter
 ) : CoroutineWorker(appContext, workerParams) {
+
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     override suspend fun doWork(): Result {
         val filePath = inputData.getString(KEY_FILE_PATH)
@@ -61,7 +69,7 @@ class BookImportWorker @AssistedInject constructor(
             val figuresDir = File(appContext.filesDir, "figures").apply { mkdirs() }
             val pages: List<ExtractedDocumentPage> = when (extension) {
                 "pdf" -> pdfColumnExtractor.extractPages(sourceFile, figuresDir) { current, total ->
-                    val pct = if (total == 0) 10 else ((current * 75) / total).coerceIn(1, 75)
+                    val pct = if (total == 0) 10 else ((current * 55) / total).coerceIn(1, 55)
                     setProgress(
                         workDataOf(
                             PROGRESS_PERCENT to pct,
@@ -72,15 +80,15 @@ class BookImportWorker @AssistedInject constructor(
                     runCatching { setForeground(createForegroundInfo(pct, current)) }
                 }
                 "docx" -> {
-                    setProgress(workDataOf(PROGRESS_PERCENT to 30, PROGRESS_PAGE to 1))
+                    setProgress(workDataOf(PROGRESS_PERCENT to 35, PROGRESS_PAGE to 1))
                     DocxExtractor.extract(sourceFile, figuresDir)
                 }
                 "epub" -> {
-                    setProgress(workDataOf(PROGRESS_PERCENT to 30, PROGRESS_PAGE to 1))
+                    setProgress(workDataOf(PROGRESS_PERCENT to 35, PROGRESS_PAGE to 1))
                     EpubExtractor.extract(sourceFile, figuresDir)
                 }
                 "txt" -> {
-                    setProgress(workDataOf(PROGRESS_PERCENT to 30, PROGRESS_PAGE to 1))
+                    setProgress(workDataOf(PROGRESS_PERCENT to 35, PROGRESS_PAGE to 1))
                     val raw = TxtExtractor.extract(sourceFile)
                     listOf(ExtractedDocumentPage(pageNumber = 1, text = raw))
                 }
@@ -91,47 +99,57 @@ class BookImportWorker @AssistedInject constructor(
                 return failure(appContext.getString(R.string.import_error_empty_file))
             }
 
-            setProgress(workDataOf(PROGRESS_PERCENT to 82, PROGRESS_PAGE to pages.size))
-            runCatching { setForeground(createForegroundInfo(82, pages.size)) }
-
-            // Optional Tier 2 LLM repair on low-yield OCR pages (silently falls back to Tier 1 on error)
-            val enhancedPages = if (llmRouter.hasConfiguredKey()) {
-                pages.mapIndexed { idx, page ->
-                    if (page.usedOcr && page.text.length in 60..2200) {
-                        val repaired = llmRouter.repairPageWithCache(page.text, page.pageNumber).getOrNull()
-                        if (repaired != null && repaired.questions.isNotEmpty()) {
-                            val rebuiltText = repaired.questions.joinToString("\n\n") { q ->
-                                buildString {
-                                    appendLine("${q.number}. ${q.questionText}")
-                                    q.options.entries.sortedBy { it.key }.forEach { (k, v) ->
-                                        appendLine("$k) $v")
-                                    }
-                                }
-                            }
-                            page.copy(text = rebuiltText)
-                        } else page
-                    } else {
-                        page
-                    }.also {
-                        val pct = 82 + (((idx + 1) * 12) / pages.size.coerceAtLeast(1))
-                        setProgress(workDataOf(PROGRESS_PERCENT to pct.coerceAtMost(94), PROGRESS_PAGE to page.pageNumber))
-                    }
-                }
-            } else {
-                pages
-            }
+            setProgress(workDataOf(PROGRESS_PERCENT to 60, PROGRESS_PAGE to pages.size))
+            runCatching { setForeground(createForegroundInfo(60, pages.size)) }
 
             val settings = preferencesRepository.getSettingsOnce()
-            val parsed = BookStructureParser.parse(
-                title = displayName,
-                sourceFormat = extension,
-                pages = enhancedPages,
-                mathStyle = settings.mathSpeechStyle,
-                highlightNegativeStem = settings.negativeStemHighlightEnabled
-            )
+            val ocrPagesCount = pages.count { it.usedOcr }
+            val parsed: com.engelsizhazirlik.app.parser.ParsedBookResult
+            val methodUsed: String
+            val warningMessage: String?
+
+            if (llmRouter.hasConfiguredKey()) {
+                val llmOutcome = llmRouter.parseBookInChunks(
+                    title = displayName,
+                    sourceFormat = extension,
+                    sourcePdfFile = if (extension == "pdf") sourceFile else null,
+                    pages = pages,
+                    mathStyle = settings.mathSpeechStyle,
+                    highlightNegativeStem = settings.negativeStemHighlightEnabled
+                ) { chunkIdx, totalChunks, lastPage ->
+                    val pct = 60 + (((chunkIdx) * 35) / totalChunks.coerceAtLeast(1))
+                    setProgress(
+                        workDataOf(
+                            PROGRESS_PERCENT to pct.coerceAtMost(95),
+                            PROGRESS_PAGE to lastPage,
+                            PROGRESS_TOTAL_PAGES to pages.size
+                        )
+                    )
+                    runCatching { setForeground(createForegroundInfo(pct.coerceAtMost(95), lastPage)) }
+                }
+                parsed = llmOutcome.parsedBook
+                methodUsed = llmOutcome.methodUsedLabel
+                warningMessage = llmOutcome.warningTurkish
+            } else {
+                parsed = BookStructureParser.parse(
+                    title = displayName,
+                    sourceFormat = extension,
+                    pages = pages,
+                    mathStyle = settings.mathSpeechStyle,
+                    highlightNegativeStem = settings.negativeStemHighlightEnabled
+                )
+                methodUsed = if (ocrPagesCount > 0) {
+                    appContext.getString(R.string.import_method_local_with_ocr, ocrPagesCount)
+                } else {
+                    appContext.getString(R.string.import_method_local)
+                }
+                warningMessage = null
+            }
 
             if (parsed.sections.isEmpty() && parsed.questions.isEmpty()) {
-                return failure(appContext.getString(R.string.import_error_unparsable))
+                return failure(
+                    warningMessage ?: appContext.getString(R.string.import_error_unparsable)
+                )
             }
 
             transactionsDao.importParsedBookAtomically(
@@ -140,12 +158,47 @@ class BookImportWorker @AssistedInject constructor(
                 questions = parsed.questions
             )
 
+            val sectionSummaries = parsed.sections
+                .filter { it.type == SectionType.TEST.name || it.type == SectionType.EXAM.name || it.type == SectionType.STUDY_NOTE.name }
+                .map { sec ->
+                    ImportSectionSummary(
+                        title = sec.title,
+                        type = sec.type,
+                        questionCount = sec.questionCount
+                    )
+                }
+            val matchedKeysCount = parsed.questions.count { it.correctOptionIndex != null }
+            val answerKeyStatus = when {
+                parsed.questions.isEmpty() -> appContext.getString(R.string.import_report_key_not_applicable)
+                matchedKeysCount == parsed.questions.size -> appContext.getString(R.string.import_report_key_full, matchedKeysCount)
+                matchedKeysCount > 0 -> appContext.getString(R.string.import_report_key_partial, matchedKeysCount, parsed.questions.size)
+                else -> appContext.getString(R.string.import_report_key_missing)
+            }
+
+            val report = ImportSummaryReport(
+                bookId = parsed.book.id,
+                bookTitle = parsed.book.title,
+                totalPagesScanned = pages.size,
+                ocrPagesCount = ocrPagesCount,
+                methodUsed = methodUsed,
+                sections = sectionSummaries,
+                totalQuestions = parsed.questions.size,
+                answerKeyStatus = answerKeyStatus,
+                warningMessage = warningMessage
+            )
+
+            val reportsDir = File(appContext.filesDir, "import_reports").apply { mkdirs() }
+            val reportFile = File(reportsDir, "${parsed.book.id}.json")
+            runCatching { reportFile.writeText(json.encodeToString(report)) }
+
             setProgress(workDataOf(PROGRESS_PERCENT to 100, PROGRESS_PAGE to pages.size))
             Result.success(
                 workDataOf(
                     OUTPUT_BOOK_ID to parsed.book.id,
                     OUTPUT_BOOK_TITLE to parsed.book.title,
-                    OUTPUT_QUESTION_COUNT to parsed.questions.size
+                    OUTPUT_QUESTION_COUNT to parsed.questions.size,
+                    OUTPUT_REPORT_PATH to reportFile.absolutePath,
+                    OUTPUT_WARNING to (warningMessage ?: "")
                 )
             )
         } catch (e: CancellationException) {
@@ -153,7 +206,6 @@ class BookImportWorker @AssistedInject constructor(
         } catch (e: Exception) {
             failure(TurkishErrorMapper.toTurkishMessage(appContext, e))
         } finally {
-            // Remove temporary raw copy inside imports/
             runCatching { sourceFile.delete() }
         }
     }
@@ -210,6 +262,8 @@ class BookImportWorker @AssistedInject constructor(
         const val OUTPUT_BOOK_ID = "output_book_id"
         const val OUTPUT_BOOK_TITLE = "output_book_title"
         const val OUTPUT_QUESTION_COUNT = "output_question_count"
+        const val OUTPUT_REPORT_PATH = "output_report_path"
+        const val OUTPUT_WARNING = "output_warning"
         const val OUTPUT_ERROR = "output_error"
         const val WORK_NAME = "engelsiz_book_import"
         private const val CHANNEL_ID = "book_import_channel"

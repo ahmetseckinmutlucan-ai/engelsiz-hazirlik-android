@@ -93,6 +93,9 @@ fun SettingsRoute(
         onSaveApiKey = viewModel::saveApiKey,
         onTestApiKey = viewModel::testAiConnection,
         onClearApiKey = viewModel::clearApiKey,
+        onSelectModel = viewModel::selectModelForCurrentProvider,
+        onCustomModelChanged = viewModel::onCustomModelDraftChanged,
+        onApplyCustomModel = viewModel::applyCustomModel,
         onOpenSignIn = onOpenOnboarding,
         onSignOut = viewModel::signOut,
         onSyncNow = viewModel::syncNow,
@@ -129,7 +132,10 @@ fun SettingsScreenContent(
     onSyncNow: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
-    onDeleteAccountConfirmed: () -> Unit
+    onDeleteAccountConfirmed: () -> Unit,
+    onSelectModel: (String) -> Unit = {},
+    onCustomModelChanged: (String) -> Unit = {},
+    onApplyCustomModel: () -> Unit = {}
 ) {
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     val s = state.settings
@@ -172,6 +178,9 @@ fun SettingsScreenContent(
                             TargetExam.YKS -> stringResource(R.string.exam_yks)
                             TargetExam.LGS -> stringResource(R.string.exam_lgs)
                             TargetExam.KPSS -> stringResource(R.string.exam_kpss)
+                            TargetExam.ALES -> stringResource(R.string.exam_ales)
+                            TargetExam.DGS -> stringResource(R.string.exam_dgs)
+                            TargetExam.YDS -> stringResource(R.string.exam_yds)
                             TargetExam.OTHER -> stringResource(R.string.exam_other)
                         }
                         SelectableChipButton(
@@ -395,6 +404,46 @@ fun SettingsScreenContent(
                                 onClickLabel = stringResource(R.string.settings_ai_clear_click)
                             ) { Text(stringResource(R.string.settings_ai_clear_key)) }
                         }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.settings_ai_active_model, state.activeModel),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    Text(
+                        text = stringResource(R.string.settings_ai_models_heading),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        state.availableModels.forEach { modelId ->
+                            SelectableChipButton(
+                                label = modelId,
+                                selected = state.activeModel == modelId,
+                                onClick = { onSelectModel(modelId) },
+                                onClickLabel = stringResource(R.string.settings_ai_select_model_click, modelId)
+                            )
+                        }
+                    }
+
+                    AccessibleTextField(
+                        value = state.customModelDraft,
+                        onValueChange = onCustomModelChanged,
+                        label = stringResource(R.string.settings_ai_custom_model_label),
+                        errorText = state.customModelError
+                    )
+
+                    AccessibleOutlinedButton(
+                        onClick = onApplyCustomModel,
+                        onClickLabel = stringResource(R.string.settings_ai_apply_model_click)
+                    ) {
+                        Text(stringResource(R.string.settings_ai_apply_model))
                     }
                 }
             }

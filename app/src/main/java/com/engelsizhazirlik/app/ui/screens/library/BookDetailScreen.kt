@@ -106,17 +106,34 @@ fun BookDetailScreenContent(
     }
     var selectedSubject by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Dynamic hierarchy: automatically skip missing UNIT / TOPIC layers and order STUDY_NOTE before TEST/EXAM
+    // Hard guard: a section containing questions or >=2 numbered Q&A blocks is NEVER opened as StudyReaderScreen
     val filteredSections = remember(state.sections, selectedSubject) {
-        if (selectedSubject == null) state.sections else {
-            state.sections.filter { it.subjectName == selectedSubject || it.subjectName.isBlank() }
+        val sorted = state.sections.sortedBy { it.orderIndex }
+        if (selectedSubject == null) sorted else {
+            sorted.filter {
+                it.type == SectionType.UNIT.name ||
+                    it.type == SectionType.TOPIC.name ||
+                    it.subjectName == selectedSubject ||
+                    it.subjectName.isBlank()
+            }
         }
     }
+    val hasHierarchyHeaders = remember(filteredSections) {
+        filteredSections.any { it.type == SectionType.UNIT.name || it.type == SectionType.TOPIC.name }
+    }
+    fun isPlayableTestSection(sec: SectionEntity): Boolean {
+        if (sec.type == SectionType.TEST.name || sec.type == SectionType.EXAM.name) return true
+        if (sec.questionCount > 0) return true
+        if (sec.type == SectionType.STUDY_NOTE.name &&
+            com.engelsizhazirlik.app.parser.BookStructureParser.looksLikeQuestionBlock(sec.studyContentDisplay)
+        ) return true
+        return false
+    }
     val studyNotes = remember(filteredSections) {
-        filteredSections.filter { it.type == SectionType.STUDY_NOTE.name }
+        filteredSections.filter { it.type == SectionType.STUDY_NOTE.name && !isPlayableTestSection(it) }
     }
     val testSections = remember(filteredSections) {
-        filteredSections.filter { it.type == SectionType.TEST.name }
+        filteredSections.filter { it.type != SectionType.EXAM.name && it.type != SectionType.UNIT.name && it.type != SectionType.TOPIC.name && isPlayableTestSection(it) }
     }
     val examSections = remember(filteredSections) {
         filteredSections.filter { it.type == SectionType.EXAM.name }
@@ -196,95 +213,179 @@ fun BookDetailScreenContent(
                 }
             }
 
-            if (studyNotes.isNotEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.book_detail_study_notes_heading),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { heading() }
-                    )
+            if (hasHierarchyHeaders) {
+                var runningItemIndex = 0
+                filteredSections.forEach { section ->
+                    when (section.type) {
+                        SectionType.UNIT.name -> {
+                            item(key = section.id) {
+                                Text(
+                                    text = section.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(top = 8.dp)
+                                        .semantics { heading() }
+                                )
+                            }
+                        }
+                        SectionType.TOPIC.name -> {
+                            item(key = section.id) {
+                                Text(
+                                    text = section.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .semantics { heading() }
+                                )
+                            }
+                        }
+                        else -> {
+                            val idx = runningItemIndex++
+                            if (isPlayableTestSection(section)) {
+                                item(key = section.id) {
+                                    SectionAttemptCard(
+                                        section = section,
+                                        rowIndex = idx,
+                                        attempt = state.attemptsBySection[section.id],
+                                        timeTrackingEnabled = state.timeTrackingEnabled,
+                                        showSubjectBadge = subjects.size > 1 && section.subjectName.isNotBlank() && !section.title.equals(section.subjectName, ignoreCase = true),
+                                        onOpenTimerPrompt = { pendingTimerSectionId = section.id },
+                                        onStartDirect = { onStartSectionAttempt(section, null) },
+                                        onRename = {
+                                            sectionToRenameId = section.id
+                                            renameText = section.title
+                                            renameError = null
+                                        },
+                                        onReset = { onResetSection(section.id) },
+                                        onAddAnswerKey = { sectionForAnswerKeyId = section.id },
+                                        onCreateWrongMix = onCreateWrongMix
+                                    )
+                                }
+                            } else {
+                                item(key = section.id) {
+                                    AccessibleCard(
+                                        summaryDescription = stringResource(R.string.book_detail_study_item_label, section.title),
+                                        onClickLabel = stringResource(R.string.book_detail_open_study_click, section.title),
+                                        onClick = { onOpenStudyNote(section.id) },
+                                        modifier = Modifier.accessibleCollectionItem(idx),
+                                        secondaryActions = listOf(
+                                            CardActionItem(stringResource(R.string.action_edit_title)) {
+                                                sectionToRenameId = section.id
+                                                renameText = section.title
+                                                renameError = null
+                                            }
+                                        )
+                                    ) {
+                                        Text(
+                                            text = section.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.semantics { heading() }
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.book_detail_study_notes_heading),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                itemsIndexed(studyNotes, key = { _, s -> s.id }) { index, section ->
-                    AccessibleCard(
-                        summaryDescription = stringResource(R.string.book_detail_study_item_label, section.title),
-                        onClickLabel = stringResource(R.string.book_detail_open_study_click, section.title),
-                        onClick = { onOpenStudyNote(section.id) },
-                        modifier = Modifier.accessibleCollectionItem(index),
-                        secondaryActions = listOf(
-                            CardActionItem(stringResource(R.string.action_edit_title)) {
+            } else {
+                if (studyNotes.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.book_detail_study_notes_heading),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+                    itemsIndexed(studyNotes, key = { _, s -> s.id }) { index, section ->
+                        AccessibleCard(
+                            summaryDescription = stringResource(R.string.book_detail_study_item_label, section.title),
+                            onClickLabel = stringResource(R.string.book_detail_open_study_click, section.title),
+                            onClick = { onOpenStudyNote(section.id) },
+                            modifier = Modifier.accessibleCollectionItem(index),
+                            secondaryActions = listOf(
+                                CardActionItem(stringResource(R.string.action_edit_title)) {
+                                    sectionToRenameId = section.id
+                                    renameText = section.title
+                                    renameError = null
+                                }
+                            )
+                        ) {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = stringResource(R.string.book_detail_study_notes_heading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                if (testSections.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.book_detail_tests_heading),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+                    itemsIndexed(testSections, key = { _, s -> s.id }) { index, section ->
+                        SectionAttemptCard(
+                            section = section,
+                            rowIndex = studyNotes.size + index,
+                            attempt = state.attemptsBySection[section.id],
+                            timeTrackingEnabled = state.timeTrackingEnabled,
+                            showSubjectBadge = subjects.size > 1 && section.subjectName.isNotBlank() && !section.title.equals(section.subjectName, ignoreCase = true),
+                            onOpenTimerPrompt = { pendingTimerSectionId = section.id },
+                            onStartDirect = { onStartSectionAttempt(section, null) },
+                            onRename = {
                                 sectionToRenameId = section.id
                                 renameText = section.title
                                 renameError = null
-                            }
-                        )
-                    ) {
-                        Text(
-                            text = section.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = stringResource(R.string.book_detail_study_notes_heading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            },
+                            onReset = { onResetSection(section.id) },
+                            onAddAnswerKey = { sectionForAnswerKeyId = section.id },
+                            onCreateWrongMix = onCreateWrongMix
                         )
                     }
                 }
-            }
 
-            if (testSections.isNotEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.book_detail_tests_heading),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                }
-                itemsIndexed(testSections, key = { _, s -> s.id }) { index, section ->
-                    SectionAttemptCard(
-                        section = section,
-                        rowIndex = studyNotes.size + index,
-                        attempt = state.attemptsBySection[section.id],
-                        timeTrackingEnabled = state.timeTrackingEnabled,
-                        onOpenTimerPrompt = { pendingTimerSectionId = section.id },
-                        onStartDirect = { onStartSectionAttempt(section, null) },
-                        onRename = {
-                            sectionToRenameId = section.id
-                            renameText = section.title
-                            renameError = null
-                        },
-                        onReset = { onResetSection(section.id) },
-                        onAddAnswerKey = { sectionForAnswerKeyId = section.id },
-                        onCreateWrongMix = onCreateWrongMix
-                    )
-                }
-            }
-
-            if (examSections.isNotEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.book_detail_exams_heading),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                }
-                itemsIndexed(examSections, key = { _, s -> s.id }) { index, section ->
-                    SectionAttemptCard(
-                        section = section,
-                        rowIndex = studyNotes.size + testSections.size + index,
-                        attempt = state.attemptsBySection[section.id],
-                        timeTrackingEnabled = state.timeTrackingEnabled,
-                        onOpenTimerPrompt = { pendingTimerSectionId = section.id },
-                        onStartDirect = { onStartSectionAttempt(section, null) },
-                        onRename = {
-                            sectionToRenameId = section.id
-                            renameText = section.title
-                            renameError = null
-                        },
-                        onReset = { onResetSection(section.id) },
-                        onAddAnswerKey = { sectionForAnswerKeyId = section.id },
-                        onCreateWrongMix = onCreateWrongMix
-                    )
+                if (examSections.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.book_detail_exams_heading),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+                    itemsIndexed(examSections, key = { _, s -> s.id }) { index, section ->
+                        SectionAttemptCard(
+                            section = section,
+                            rowIndex = studyNotes.size + testSections.size + index,
+                            attempt = state.attemptsBySection[section.id],
+                            timeTrackingEnabled = state.timeTrackingEnabled,
+                            showSubjectBadge = subjects.size > 1 && section.subjectName.isNotBlank() && !section.title.equals(section.subjectName, ignoreCase = true),
+                            onOpenTimerPrompt = { pendingTimerSectionId = section.id },
+                            onStartDirect = { onStartSectionAttempt(section, null) },
+                            onRename = {
+                                sectionToRenameId = section.id
+                                renameText = section.title
+                                renameError = null
+                            },
+                            onReset = { onResetSection(section.id) },
+                            onAddAnswerKey = { sectionForAnswerKeyId = section.id },
+                            onCreateWrongMix = onCreateWrongMix
+                        )
+                    }
                 }
             }
         }
@@ -363,6 +464,7 @@ private fun SectionAttemptCard(
     rowIndex: Int,
     attempt: com.engelsizhazirlik.app.data.local.AttemptEntity?,
     timeTrackingEnabled: Boolean,
+    showSubjectBadge: Boolean = false,
     onOpenTimerPrompt: () -> Unit,
     onStartDirect: () -> Unit,
     onRename: () -> Unit,
@@ -410,6 +512,13 @@ private fun SectionAttemptCard(
             CardActionItem(stringResource(R.string.action_create_wrong_mix), onCreateWrongMix)
         )
     ) {
+        if (showSubjectBadge) {
+            Text(
+                text = section.subjectName,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         Text(
             text = section.title,
             style = MaterialTheme.typography.titleMedium,

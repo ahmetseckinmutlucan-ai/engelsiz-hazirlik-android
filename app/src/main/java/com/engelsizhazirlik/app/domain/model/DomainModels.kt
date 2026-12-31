@@ -24,8 +24,35 @@ data class UserSettings(
     val mathSpeechStyle: MathSpeechStyle = MathSpeechStyle.DETAILED,
     val negativeStemHighlightEnabled: Boolean = true,
     val selectedLlmProvider: LlmProviderType = LlmProviderType.GEMINI,
+    val selectedModelsByProvider: Map<LlmProviderType, String> = emptyMap(),
+    val discoveredModelsByProvider: Map<LlmProviderType, List<String>> = emptyMap(),
     val ttsSpeed: Float = 1.0f,
     val lastSyncTimestamp: Long = 0L
+) {
+    fun effectiveModelFor(provider: LlmProviderType = selectedLlmProvider): String {
+        return selectedModelsByProvider[provider]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: provider.defaultModel
+    }
+}
+
+@Serializable
+data class ImportSectionSummary(
+    val title: String,
+    val type: String,
+    val questionCount: Int
+)
+
+@Serializable
+data class ImportSummaryReport(
+    val bookId: String,
+    val bookTitle: String,
+    val totalPagesScanned: Int,
+    val ocrPagesCount: Int = 0,
+    val methodUsed: String,
+    val sections: List<ImportSectionSummary>,
+    val totalQuestions: Int,
+    val answerKeyStatus: String,
+    val warningMessage: String? = null
 )
 
 data class TopicStat(

@@ -126,11 +126,21 @@ class PdfColumnExtractor @Inject constructor(
                         .take(4)
 
                     val nonWhitespaceChars = glyphs.sumOf { it.text.count { ch -> !ch.isWhitespace() } }
-                    val needsOcr = nonWhitespaceChars < 40
+                    val reconstructed = reconstructPageLines(
+                        glyphs = glyphs,
+                        pageWidth = pageWidth,
+                        pageHeight = pageHeight,
+                        horizontalLines = strokes
+                    )
+                    val triggerOcr = shouldTriggerSmartOcr(reconstructed, nonWhitespaceChars)
                     val croppedFigures: List<String>
 
-                    if (needsOcr) {
-                        val safeDpi = computeSafeRenderDpi(pageWidth, pageHeight, OCR_RENDER_DPI)
+                    if (triggerOcr || subPageFigures.isNotEmpty()) {
+                        val safeDpi = computeSafeRenderDpi(
+                            pageWidth,
+                            pageHeight,
+                            if (triggerOcr) OCR_RENDER_DPI else FIGURE_RENDER_DPI
+                        )
                         val pageBitmap = renderPageBitmapSafely(renderer, pageIndex, safeDpi)
                         if (pageBitmap != null) {
                             try {
@@ -139,8 +149,20 @@ class PdfColumnExtractor @Inject constructor(
                                 } else {
                                     emptyList()
                                 }
-                                val ocrText = ocrFallback.recognizeBitmap(pageBitmap)
-                                rawPages.add(ocrText.lines().filter { it.isNotBlank() })
+                                if (triggerOcr) {
+                                    val ocrText = ocrFallback.recognizeBitmap(pageBitmap)
+                                    val ocrLines = ocrText.lines().filter { it.isNotBlank() }
+                                    val (chosenLines, usedOcr) = selectSuperiorExtraction(
+                                        pdfLines = reconstructed,
+                                        ocrLines = ocrLines,
+                                        pdfNonWhitespace = nonWhitespaceChars
+                                    )
+                                    rawPages.add(chosenLines)
+                                    ocrFlags.add(usedOcr)
+                                } else {
+                                    rawPages.add(reconstructed)
+                                    ocrFlags.add(false)
+                                }
                             } finally {
                                 if (!pageBitmap.isRecycled) {
                                     pageBitmap.recycle()
@@ -148,33 +170,11 @@ class PdfColumnExtractor @Inject constructor(
                             }
                         } else {
                             croppedFigures = emptyList()
-                            rawPages.add(emptyList())
+                            rawPages.add(reconstructed)
+                            ocrFlags.add(false)
                         }
-                        ocrFlags.add(true)
                     } else {
-                        croppedFigures = if (subPageFigures.isNotEmpty()) {
-                            val safeDpi = computeSafeRenderDpi(pageWidth, pageHeight, FIGURE_RENDER_DPI)
-                            val pageBitmap = renderPageBitmapSafely(renderer, pageIndex, safeDpi)
-                            if (pageBitmap != null) {
-                                try {
-                                    cropFiguresFromBitmap(pageBitmap, pageIndex, pageWidth, pageHeight, subPageFigures, figuresDir)
-                                } finally {
-                                    if (!pageBitmap.isRecycled) {
-                                        pageBitmap.recycle()
-                                    }
-                                }
-                            } else {
-                                emptyList()
-                            }
-                        } else {
-                            emptyList()
-                        }
-                        val reconstructed = reconstructPageLines(
-                            glyphs = glyphs,
-                            pageWidth = pageWidth,
-                            pageHeight = pageHeight,
-                            horizontalLines = strokes
-                        )
+                        croppedFigures = emptyList()
                         rawPages.add(reconstructed)
                         ocrFlags.add(false)
                     }
@@ -299,6 +299,63 @@ class PdfColumnExtractor @Inject constructor(
             if (bounds.width < 48f || bounds.height < 48f) return false
             val coversWholePage = bounds.width >= pageWidth * 0.88f && bounds.height >= pageHeight * 0.88f
             return !coversWholePage
+        }
+
+        private val meaningfulLetterRegex = Regex("""[a-zA-ZçğıöşüÇĞİÖŞÜ]""")
+        private val smartQuestionMarkerRegex = Regex("""(?im)^\s*(?:soru\s*\d{1,3}|\d{1,3}\s*[\.\)\-–])""")
+        private val smartOptionMarkerRegex = Regex("""(?im)(?:^|\s)[A-E]\s*[\)\.\-]\s*\S""")
+
+        internal fun computeMeaningfulTurkishRatio(lines: List<String>): Float {
+            var totalNonWhitespace = 0
+            var validLetters = 0
+            for (line in lines) {
+                for (ch in line) {
+                    if (ch.isWhitespace()) continue
+                    totalNonWhitespace++
+                    val isReplacementOrPua = ch == '\uFFFD' || ch in '\uE000'..'\uF8FF' || ch.code < 0x20
+                    if (!isReplacementOrPua && (meaningfulLetterRegex.matches(ch.toString()) || ch.isDigit())) {
+                        validLetters++
+                    }
+                }
+            }
+            if (totalNonWhitespace == 0) return 0f
+            return validLetters.toFloat() / totalNonWhitespace.toFloat()
+        }
+
+        internal fun countQuestionAndOptionMarkers(lines: List<String>): Int {
+            var count = 0
+            for (line in lines) {
+                if (smartQuestionMarkerRegex.containsMatchIn(line)) count++
+                count += smartOptionMarkerRegex.findAll(line).count()
+            }
+            return count
+        }
+
+        internal fun shouldTriggerSmartOcr(
+            reconstructedLines: List<String>,
+            nonWhitespaceChars: Int
+        ): Boolean {
+            if (nonWhitespaceChars < 80) return true
+            if (computeMeaningfulTurkishRatio(reconstructedLines) < 0.35f) return true
+            if (countQuestionAndOptionMarkers(reconstructedLines) == 0) return true
+            return false
+        }
+
+        internal fun selectSuperiorExtraction(
+            pdfLines: List<String>,
+            ocrLines: List<String>,
+            pdfNonWhitespace: Int
+        ): Pair<List<String>, Boolean> {
+            if (ocrLines.isEmpty()) return pdfLines to false
+            if (pdfNonWhitespace < 80) return ocrLines to true
+            if (computeMeaningfulTurkishRatio(pdfLines) < 0.35f) return ocrLines to true
+            val pdfMarkers = countQuestionAndOptionMarkers(pdfLines)
+            val ocrMarkers = countQuestionAndOptionMarkers(ocrLines)
+            return if (ocrMarkers > pdfMarkers) {
+                ocrLines to true
+            } else {
+                pdfLines to false
+            }
         }
 
         /**

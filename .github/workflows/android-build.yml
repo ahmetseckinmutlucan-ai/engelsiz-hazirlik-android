@@ -68,13 +68,13 @@ jobs:
           SHA=$(sha256sum "${APK_NAME}" | awk '{print $1}')
 
           cat <<EOF > release_notes.md
-          Görme engelli ve az gören öğrenciler için geliştirilen **Engelsiz Hazırlık** Android uygulamasının doğrudan telefona kurulabilir ilk beta (Debug) sürümüdür.
+          Görme engelli ve az gören öğrenciler için geliştirilen **Engelsiz Hazırlık** Android uygulamasının doğrudan telefona kurulabilir **${TAG}** (Debug) sürümüdür.
 
-          ### Öne Çıkan Özellikler
-          - %100 Türkçe TalkBack, Jieshuo, Braille ekran ve harici klavye uyumluluğu
-          - PDF (çift sütun + çevrimdışı Türkçe OCR), DOCX, EPUB ve TXT kitap içe aktarma
-          - Türkçe matematik seslendirme motoru ve sınav metni normalleştirici
-          - Kurulum gerektirmeden hemen denenebilen 5 soruluk dahili örnek tanıtım testi
+          ### Bu Sürümdeki Yenilikler (${TAG})
+          - **Her Ekranda Kesinlikle Tek Soru:** Numaralı soru/şık barındıran bölümler asla konu anlatımı olarak sınıflandırılmaz; \`QuizScreen\` aynı anda yalnızca tek aktif soruyu ve belirgin **Önceki Soru / Sonra Bak / Sonraki Soru** gezinmesini gösterir.
+          - **5 Sağlayıcılı Geleceğe Dayanıklı AI Mimarisi (Gemini, ChatGPT, Claude, Grok, DeepSeek):** Canlı \`/models\` keşfi ve özel model girişi, \`gemini-3.8-flash\` (sıfır temperature/topP/topK), otomatik HTTP 404 model yedeği, HTTP 400 parametre temizleme, 2–3 sayfalık multimodal PDF/JPEG paketleme ve sessiz hata yasağı.
+          - **Evrensel Türkiye Sınav Klasörleme:** EKPSS, YKS (TYT/AYT/YDT), LGS, KPSS, ALES, DGS, YDS/YÖKDİL bölüm başlıkları ve soru numarası sıfırlanmalarında otomatik klasör ayrımı.
+          - **Güçlendirilmiş Cihaz İçi Motor & Ayrıştırma Raporu:** Kısa/bozuk CID/işaretsiz sayfalarda akıllı çevrimdışı ML Kit OCR, esnek soru/şık kalıpları, yedek düz çıkarıcı ve aktarım sonrası erişilebilir özet raporu.
 
           ### Doğrudan Kurulum
           Aşağıdaki **${APK_NAME}** dosyasına dokunarak indirin ve Android telefonunuza kurun.

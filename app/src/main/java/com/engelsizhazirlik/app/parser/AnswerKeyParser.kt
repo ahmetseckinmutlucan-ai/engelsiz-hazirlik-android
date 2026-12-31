@@ -4,11 +4,12 @@ import java.util.Locale
 
 data class ParsedAnswerKey(
     val globalAnswers: Map<Int, Int>,
-    val byTestName: Map<String, Map<Int, Int>>
+    val byTestName: Map<String, Map<Int, Int>>,
+    val sequentialAnswers: List<Int> = emptyList()
 )
 
 /**
- * Parses written answer keys ("1A 2C 3D", "1-A, 2-B", "1) E", multi-test blocks)
+ * Parses written answer keys ("1A 2C 3D", "1-A, 2-B", "1) E", multi-subject/multi-test blocks)
  * and Turkish voice dictation transcripts ("bir A, iki C, üç Denizli, on iki Edirne").
  */
 object AnswerKeyParser {
@@ -16,6 +17,7 @@ object AnswerKeyParser {
     private val turkishLocale: Locale = Locale.forLanguageTag("tr-TR")
 
     private val testHeaderRegex = Regex("""(?im)^\s*(?:test|deneme)\s*(\d+)\s*[:\-]?\s*$""")
+    private val inlineTestPrefixRegex = Regex("""(?i)^\s*([^:]{2,55})\s*:\s*(.+)$""")
     private val inlinePairRegex = Regex("""(?i)(?<![\p{L}\d])(\d{1,3})\s*[\.\-\):]?\s*([A-E])(?![\p{L}\d])""")
 
     private val optionWordMap = mapOf(
@@ -39,52 +41,94 @@ object AnswerKeyParser {
         "seksen" to 80, "doksan" to 90
     )
 
+    fun normalizeSectionLookupKey(rawName: String): String {
+        val canonical = TurkishExamCatalog.canonicalizeSectionOrSubject(rawName)
+        return canonical
+            .uppercase(turkishLocale)
+            .replace(Regex("""[^\p{L}\d]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
     fun parse(rawInput: String): ParsedAnswerKey {
         if (rawInput.isBlank()) {
-            return ParsedAnswerKey(emptyMap(), emptyMap())
+            return ParsedAnswerKey(emptyMap(), emptyMap(), emptyList())
         }
 
         val byTest = linkedMapOf<String, MutableMap<Int, Int>>()
         val global = linkedMapOf<Int, Int>()
+        val sequential = mutableListOf<Int>()
         var activeTestKey: String? = null
 
         val lines = rawInput.lines()
-        for (line in lines) {
-            val headerMatch = testHeaderRegex.matchEntire(line.trim())
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+
+            val headerMatch = testHeaderRegex.matchEntire(line)
             if (headerMatch != null) {
-                activeTestKey = "TEST ${headerMatch.groupValues[1]}"
+                activeTestKey = normalizeSectionLookupKey("TEST ${headerMatch.groupValues[1]}")
                 byTest.getOrPut(activeTestKey) { linkedMapOf() }
                 continue
             }
 
-            // Try checking inline test prefix like "Test 1: 1A 2B"
-            val inlineTestMatch = Regex("""(?i)^\s*((?:test|deneme)\s*\d+)\s*[:\-]\s*(.+)$""").matchEntire(line.trim())
-            val workingText = if (inlineTestMatch != null) {
-                val key = inlineTestMatch.groupValues[1].uppercase(turkishLocale)
-                    .replace(Regex("""\s+"""), " ")
-                activeTestKey = key
-                byTest.getOrPut(key) { linkedMapOf() }
-                inlineTestMatch.groupValues[2]
+            // Standalone subject / rich test / exam header (e.g., "GENEL YETENEK", "KAZANIM TESTİ 1")
+            val standaloneSection = TurkishExamCatalog.matchSubjectHeading(line)
+                ?: TurkishExamCatalog.matchTestHeading(line)
+                ?: TurkishExamCatalog.matchExamHeading(line)
+            if (standaloneSection != null && !inlinePairRegex.containsMatchIn(line)) {
+                activeTestKey = normalizeSectionLookupKey(standaloneSection)
+                byTest.getOrPut(activeTestKey) { linkedMapOf() }
+                continue
+            }
+
+            // Inline prefix like "Genel Yetenek: 1A 2B" or "Test 1: 1A 2B"
+            val inlinePrefixMatch = inlineTestPrefixRegex.matchEntire(line)
+            val workingText = if (inlinePrefixMatch != null) {
+                val prefix = inlinePrefixMatch.groupValues[1].trim()
+                val trailing = inlinePrefixMatch.groupValues[2].trim()
+                val isKnownHeading = TurkishExamCatalog.matchSubjectHeading(prefix) != null ||
+                    TurkishExamCatalog.matchTestHeading(prefix) != null ||
+                    TurkishExamCatalog.matchExamHeading(prefix) != null ||
+                    Regex("""(?i)^(?:test|deneme)\s*\d+$""").matches(prefix)
+                if (isKnownHeading && inlinePairRegex.containsMatchIn(trailing)) {
+                    val key = normalizeSectionLookupKey(prefix)
+                    activeTestKey = key
+                    byTest.getOrPut(key) { linkedMapOf() }
+                    trailing
+                } else {
+                    line
+                }
             } else {
                 line
             }
 
             val linePairs = parsePairs(workingText)
-            if (activeTestKey != null) {
-                val target = byTest.getOrPut(activeTestKey) { linkedMapOf() }
-                target.putAll(linePairs)
+            if (linePairs.isNotEmpty()) {
+                if (activeTestKey != null) {
+                    val target = byTest.getOrPut(activeTestKey) { linkedMapOf() }
+                    target.putAll(linePairs)
+                }
+                linePairs.forEach { (num, ans) ->
+                    if (!global.containsKey(num)) {
+                        global[num] = ans
+                    }
+                    sequential.add(ans)
+                }
             }
-            global.putAll(linePairs)
         }
 
         // If structured lines gave nothing, try parsing full string as spoken/mixed transcript
-        if (global.isEmpty()) {
-            global.putAll(parseVoiceTranscript(rawInput))
+        if (global.isEmpty() && byTest.isEmpty()) {
+            val voiceMap = parseVoiceTranscript(rawInput)
+            global.putAll(voiceMap)
+            sequential.addAll(voiceMap.entries.sortedBy { it.key }.map { it.value })
         }
 
         return ParsedAnswerKey(
             globalAnswers = global,
-            byTestName = byTest
+            byTestName = byTest,
+            sequentialAnswers = sequential
         )
     }
 

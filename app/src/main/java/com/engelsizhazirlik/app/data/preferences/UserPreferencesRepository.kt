@@ -50,9 +50,27 @@ class UserPreferencesRepository @Inject constructor(
         val LLM_PROVIDER = stringPreferencesKey("llm_provider")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
         val LAST_SYNC_TS = longPreferencesKey("last_sync_ts")
+
+        fun llmModelKey(provider: LlmProviderType) = stringPreferencesKey("llm_model_${provider.name}")
+        fun llmDiscoveredModelsKey(provider: LlmProviderType) = stringPreferencesKey("llm_discovered_${provider.name}")
     }
 
     val settingsFlow: Flow<UserSettings> = context.engelsizDataStore.data.map { prefs ->
+        val selectedModels = buildMap {
+            LlmProviderType.entries.forEach { provider ->
+                val value = prefs[Keys.llmModelKey(provider)]?.trim()
+                if (!value.isNullOrEmpty()) put(provider, value)
+            }
+        }
+        val discoveredModels = buildMap {
+            LlmProviderType.entries.forEach { provider ->
+                val raw = prefs[Keys.llmDiscoveredModelsKey(provider)]
+                if (!raw.isNullOrBlank()) {
+                    val list = raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    if (list.isNotEmpty()) put(provider, list)
+                }
+            }
+        }
         UserSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             targetExam = enumOrDefault(prefs[Keys.TARGET_EXAM], TargetExam.EKPSS),
@@ -68,6 +86,8 @@ class UserPreferencesRepository @Inject constructor(
             mathSpeechStyle = enumOrDefault(prefs[Keys.MATH_SPEECH_STYLE], MathSpeechStyle.DETAILED),
             negativeStemHighlightEnabled = prefs[Keys.NEGATIVE_STEM_HIGHLIGHT] ?: true,
             selectedLlmProvider = enumOrDefault(prefs[Keys.LLM_PROVIDER], LlmProviderType.GEMINI),
+            selectedModelsByProvider = selectedModels,
+            discoveredModelsByProvider = discoveredModels,
             ttsSpeed = (prefs[Keys.TTS_SPEED] ?: 1.0f).coerceIn(0.75f, 2.5f),
             lastSyncTimestamp = prefs[Keys.LAST_SYNC_TS] ?: 0L
         )
@@ -137,6 +157,22 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setSelectedLlmProvider(provider: LlmProviderType) {
         context.engelsizDataStore.edit { it[Keys.LLM_PROVIDER] = provider.name }
+    }
+
+    suspend fun setSelectedModelForProvider(provider: LlmProviderType, modelId: String) {
+        val trimmed = modelId.trim()
+        context.engelsizDataStore.edit { prefs ->
+            val key = Keys.llmModelKey(provider)
+            if (trimmed.isEmpty()) prefs.remove(key) else prefs[key] = trimmed
+        }
+    }
+
+    suspend fun setDiscoveredModelsForProvider(provider: LlmProviderType, modelIds: List<String>) {
+        val clean = modelIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        context.engelsizDataStore.edit { prefs ->
+            val key = Keys.llmDiscoveredModelsKey(provider)
+            if (clean.isEmpty()) prefs.remove(key) else prefs[key] = clean.joinToString("\n")
+        }
     }
 
     suspend fun setTtsSpeed(speed: Float) {

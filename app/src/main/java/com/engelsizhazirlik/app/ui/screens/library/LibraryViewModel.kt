@@ -20,6 +20,7 @@ import com.engelsizhazirlik.app.data.local.SectionDao
 import com.engelsizhazirlik.app.data.local.SectionEntity
 import com.engelsizhazirlik.app.data.preferences.UserPreferencesRepository
 import com.engelsizhazirlik.app.domain.model.AttemptStatus
+import com.engelsizhazirlik.app.domain.model.ImportSummaryReport
 import com.engelsizhazirlik.app.domain.model.TargetExam
 import com.engelsizhazirlik.app.domain.usecase.NetScoreCalculator
 import com.engelsizhazirlik.app.parser.AnswerKeyParser
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -55,6 +57,7 @@ data class LibraryUiState(
     val favoriteCount: Int = 0,
     val wrongCount: Int = 0,
     val importProgress: ImportProgressUi = ImportProgressUi(),
+    val importReport: ImportSummaryReport? = null,
     val announcement: String? = null,
     val isError: Boolean = false
 )
@@ -85,22 +88,25 @@ class LibraryViewModel @Inject constructor(
     private val workManager by lazy { WorkManager.getInstance(context) }
 
     private val _importProgress = MutableStateFlow(ImportProgressUi())
+    private val _importReport = MutableStateFlow<ImportSummaryReport?>(null)
     private val _announcement = MutableStateFlow<Pair<String?, Boolean>>(null to false)
+    private var lastHandledSucceededWorkId: UUID? = null
 
     val libraryState: StateFlow<LibraryUiState> = combine(
         bookDao.observeAllBooks(),
         questionDao.observeFavoriteCount(),
         attemptDao.observeWrongQuestionIds(),
         _importProgress,
-        _announcement
-    ) { books, favCount, wrongIds, importProgress, (message, isErr) ->
+        combine(_announcement, _importReport) { ann, rep -> ann to rep }
+    ) { books, favCount, wrongIds, importProgress, (annPair, report) ->
         LibraryUiState(
             books = books,
             favoriteCount = favCount,
             wrongCount = wrongIds.size,
             importProgress = importProgress,
-            announcement = message,
-            isError = isErr
+            importReport = report,
+            announcement = annPair.first,
+            isError = annPair.second
         )
     }
         .flowOn(Dispatchers.Default)
@@ -436,6 +442,10 @@ class LibraryViewModel @Inject constructor(
         onAttemptReady(attempt.id)
     }
 
+    fun dismissImportReport() {
+        _importReport.value = null
+    }
+
     private fun observeWorkManager() {
         viewModelScope.launch {
             workManager.getWorkInfosForUniqueWorkFlow(BookImportWorker.WORK_NAME)
@@ -453,7 +463,28 @@ class LibraryViewModel @Inject constructor(
                             _importProgress.value = ImportProgressUi(isRunning = false)
                             val title = latest.outputData.getString(BookImportWorker.OUTPUT_BOOK_TITLE)
                                 ?: context.getString(R.string.import_default_book_title)
-                            _announcement.value = context.getString(R.string.library_import_completed, title) to false
+                            val warning = latest.outputData.getString(BookImportWorker.OUTPUT_WARNING)
+                                ?.takeIf { it.isNotBlank() }
+                            val reportPath = latest.outputData.getString(BookImportWorker.OUTPUT_REPORT_PATH)
+                            if (lastHandledSucceededWorkId != latest.id) {
+                                lastHandledSucceededWorkId = latest.id
+                                _announcement.value = if (warning != null) {
+                                    "${context.getString(R.string.library_import_completed, title)} $warning" to true
+                                } else {
+                                    context.getString(R.string.library_import_completed, title) to false
+                                }
+                                if (!reportPath.isNullOrBlank()) {
+                                    val reportFile = File(reportPath)
+                                    val parsedReport = if (reportFile.exists()) {
+                                        runCatching {
+                                            json.decodeFromString<ImportSummaryReport>(reportFile.readText())
+                                        }.getOrNull()
+                                    } else null
+                                    if (parsedReport != null) {
+                                        _importReport.value = parsedReport
+                                    }
+                                }
+                            }
                         }
                         WorkInfo.State.FAILED -> {
                             _importProgress.value = ImportProgressUi(isRunning = false)

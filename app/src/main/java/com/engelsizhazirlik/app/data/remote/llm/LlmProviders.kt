@@ -32,10 +32,25 @@ private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
 internal object BlindAccessibilityPrompts {
     const val REPAIR_SYSTEM = """
-        Sen Türkiye sınavlarına (EKPSS, YKS, LGS, KPSS) hazırlanan görme engelli öğrenciler için metin ayrıştıran bir uzmansın.
+        Sen Türkiye sınavlarına (EKPSS, YKS/TYT/AYT, LGS, KPSS, ALES, DGS, YDS) hazırlanan görme engelli öğrenciler için metin ayrıştıran bir uzmansın.
         Sadece geçerli JSON döndür. Markdown veya ek açıklama yazma.
         Şema: {"questions":[{"number":1,"questionText":"...","options":{"A":"...","B":"..."},"correctOption":"A"}]}
     """
+
+    val CHUNK_PARSE_SYSTEM = """
+        Sen Türkiye'deki tüm sınav kitaplarını (EKPSS, YKS/TYT/AYT/YDT, LGS, KPSS, ALES, DGS, YDS/YÖKDİL, Soru Bankaları, Konu Anlatımlı Karma Kitaplar) görme engelli öğrenciler için %100 kayıpsız yapısal JSON'a dönüştüren uzmansın.
+        Kurallar:
+        1. Yalnızca geçerli JSON döndür; açıklama veya Markdown bloğu ekleme.
+        2. Sayfadaki GERÇEK bölüm/ders başlıklarını koru (ör. "Genel Yetenek", "Genel Kültür", "Türkçe", "Sosyal Bilimler", "Temel Matematik", "Fen Bilimleri", "T.C. İnkılap Tarihi ve Atatürkçülük", "Din Kültürü ve Ahlak Bilgisi", "Yabancı Dil", "Sayısal Bölüm", "Sözel Bölüm", "Kazanım Testi 1", "Tarama Testi 1"). Tüm soruları tek bir klasöre yığma!
+        3. İçinde 2 veya daha fazla numaralı soru ve şık (A-E) olan hiçbir bloğu "studyNotes" içine KOYMA; mutlaka "sections" veya "questions" altında TEST/EXAM olarak ver.
+        4. Soru numarası sıfırlandığında (ör. 30'dan sonra 1'e döndüğünde) yeni bir section oluştur.
+        5. Altı çizili ifadeleri [[U]]ifade[[/U]] şeklinde koru, matematiksel üs/kesir ifadelerini bozmadan aktar (ör. x², (a+b)/c).
+        6. Ortak paragraflı bağlı sorularda her bağlı soruya "sharedPassageText" alanını eksiksiz kopyala.
+        7. Sayfada cevap anahtarı varsa "answerKeys" veya "globalAnswerKeys" alanına ekle.
+        8. Görsel/şekil/grafik/tablo içeren sorularda "hasVisualFigure": true yaz.
+        Şema:
+        {"sections":[{"title":"Genel Yetenek","type":"EXAM","subjectName":"Genel Yetenek","unitTitle":null,"topicTitle":null,"questions":[{"number":1,"questionText":"...","options":{"A":"...","B":"...","C":"...","D":"...","E":"..."},"correctOption":null,"sharedPassageText":null,"hasVisualFigure":false}]}],"studyNotes":[{"title":"Konu Özeti","subjectName":"Türkçe","unitTitle":null,"topicTitle":null,"content":"..."}],"answerKeys":{"Genel Yetenek":{"1":"A","2":"C"}},"globalAnswerKeys":{}}
+    """.trimIndent()
 
     const val FIGURE_SYSTEM = """
         Görme engelli bir sınav öğrencisi için verilen şekil, grafik veya tabloyu tamamen nesnel ve doğal Türkçe ile betimle.
@@ -49,12 +64,38 @@ internal object BlindAccessibilityPrompts {
     """.trimIndent()
 }
 
+enum class TokenLimitParam {
+    MAX_TOKENS,
+    MAX_COMPLETION_TOKENS,
+    MAX_OUTPUT_TOKENS,
+    NONE
+}
+
+data class AdaptiveRequestParams(
+    val includeTemperature: Boolean = false,
+    val temperature: Double = 0.1,
+    val includeTopP: Boolean = false,
+    val tokenLimitParam: TokenLimitParam = TokenLimitParam.NONE,
+    val maxOutputTokens: Int = 8192,
+    val attachMedia: Boolean = true
+)
+
+data class HttpRawResponse(
+    val code: Int,
+    val body: String
+)
+
+data class AdaptiveGenerationOutcome(
+    val rawBody: String,
+    val resolvedModel: String
+)
+
 abstract class BaseHttpLlmProvider(
     protected val client: OkHttpClient,
     protected val json: Json
 ) : LlmProvider {
 
-    protected suspend fun executeWithBackoff(requestBuilder: () -> Request): Result<String> =
+    protected suspend fun executeRawWithBackoff(requestBuilder: () -> Request): Result<HttpRawResponse> =
         withContext(Dispatchers.IO) {
             var attempt = 0
             var delayMs = 600L
@@ -63,8 +104,6 @@ abstract class BaseHttpLlmProvider(
                     client.newCall(requestBuilder()).execute().use { response ->
                         val bodyText = response.body?.string().orEmpty()
                         when (response.code) {
-                            in 200..299 -> return@withContext Result.success(bodyText)
-                            401, 403 -> return@withContext Result.failure(LlmError.Unauthorized())
                             429, 503 -> {
                                 if (attempt == 2) {
                                     return@withContext Result.failure(LlmError.RateLimited())
@@ -73,9 +112,7 @@ abstract class BaseHttpLlmProvider(
                                 delayMs *= 2
                                 attempt++
                             }
-                            else -> return@withContext Result.failure(
-                                LlmError.NetworkFailure(response.code)
-                            )
+                            else -> return@withContext Result.success(HttpRawResponse(response.code, bodyText))
                         }
                     }
                 } catch (e: CancellationException) {
@@ -100,35 +137,293 @@ abstract class BaseHttpLlmProvider(
             Result.failure(LlmError.RateLimited())
         }
 
-    protected fun parseStructuredQuestionsJson(rawText: String): Result<LlmPageParseResult> {
+    protected open fun initialRequestParams(isChunkParsing: Boolean): AdaptiveRequestParams =
+        AdaptiveRequestParams(
+            includeTemperature = providerType != LlmProviderType.GEMINI && providerType != LlmProviderType.CLAUDE,
+            temperature = if (isChunkParsing) 0.1 else 0.2,
+            includeTopP = false,
+            tokenLimitParam = when (providerType) {
+                LlmProviderType.GEMINI -> TokenLimitParam.MAX_OUTPUT_TOKENS
+                LlmProviderType.CLAUDE -> TokenLimitParam.MAX_TOKENS
+                else -> TokenLimitParam.MAX_TOKENS
+            },
+            maxOutputTokens = if (isChunkParsing) 8192 else 2048,
+            attachMedia = true
+        )
+
+    protected abstract fun buildGenerationRequest(
+        apiKey: String,
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        attachments: List<LlmMediaAttachment>,
+        params: AdaptiveRequestParams
+    ): Request
+
+    protected abstract fun extractGeneratedText(responseBody: String): String
+
+    protected suspend fun executeAdaptiveGeneration(
+        apiKey: String,
+        preferredModel: String?,
+        systemPrompt: String,
+        userPrompt: String,
+        attachments: List<LlmMediaAttachment> = emptyList(),
+        isChunkParsing: Boolean = false,
+        onModelResolved: (String) -> Unit = {}
+    ): Result<AdaptiveGenerationOutcome> {
+        val initialModel = preferredModel?.trim()?.takeIf { it.isNotEmpty() } ?: providerType.defaultModel
+        val triedModels = linkedSetOf<String>()
+        val candidateQueue = ArrayDeque<String>()
+        candidateQueue.add(initialModel)
+        var discoveredFetched = false
+        var lastError: Throwable = LlmError.NetworkFailure()
+
+        while (candidateQueue.isNotEmpty() && triedModels.size < 4) {
+            val activeModel = candidateQueue.removeFirst()
+            if (!triedModels.add(activeModel)) continue
+
+            var params = initialRequestParams(isChunkParsing)
+            var paramRetries = 0
+            var moveToNextModel = false
+
+            while (paramRetries <= 2) {
+                val effectiveAttachments = if (params.attachMedia) attachments else emptyList()
+                val rawOutcome = executeRawWithBackoff {
+                    buildGenerationRequest(
+                        apiKey = apiKey,
+                        model = activeModel,
+                        systemPrompt = systemPrompt,
+                        userPrompt = userPrompt,
+                        attachments = effectiveAttachments,
+                        params = params
+                    )
+                }
+
+                val raw = rawOutcome.getOrElse { return Result.failure(it) }
+                when (raw.code) {
+                    in 200..299 -> {
+                        val extracted = runCatching { extractGeneratedText(raw.body) }
+                            .getOrElse { return Result.failure(LlmError.InvalidSchema()) }
+                        if (activeModel != initialModel) {
+                            onModelResolved(activeModel)
+                        }
+                        return Result.success(AdaptiveGenerationOutcome(extracted, activeModel))
+                    }
+
+                    401, 403 -> return Result.failure(LlmError.Unauthorized())
+
+                    404 -> {
+                        lastError = LlmError.ModelNotFound(activeModel)
+                        moveToNextModel = true
+                        break
+                    }
+
+                    400 -> {
+                        val detail = extractErrorMessage(raw.body)
+                        val lower = "${raw.body} $detail".lowercase()
+                        if (looksLikeModelNotFound(lower)) {
+                            lastError = LlmError.ModelNotFound(activeModel)
+                            moveToNextModel = true
+                            break
+                        }
+                        val nextParams = adaptParamsAfter400(params, lower, providerType)
+                        if (nextParams != null && nextParams != params && paramRetries < 2) {
+                            params = nextParams
+                            paramRetries++
+                            continue
+                        }
+                        return Result.failure(LlmError.UnsupportedParameter(detail.ifBlank { "HTTP 400" }))
+                    }
+
+                    else -> {
+                        val detail = extractErrorMessage(raw.body)
+                        return Result.failure(LlmError.NetworkFailure(raw.code, detail))
+                    }
+                }
+            }
+
+            if (moveToNextModel && !discoveredFetched) {
+                discoveredFetched = true
+                val liveModels = listAvailableModels(apiKey).getOrDefault(emptyList()).map { it.id }
+                val mergedFallbacks = (liveModels + providerType.fallbackModels).distinct()
+                mergedFallbacks.filter { it !in triedModels && it !in candidateQueue }.forEach {
+                    candidateQueue.addLast(it)
+                }
+            } else if (moveToNextModel && candidateQueue.isEmpty()) {
+                providerType.fallbackModels.filter { it !in triedModels }.forEach {
+                    candidateQueue.addLast(it)
+                }
+            }
+        }
+
+        return Result.failure(lastError)
+    }
+
+    private fun looksLikeModelNotFound(lowerBody: String): Boolean {
+        return lowerBody.contains("model_not_found") ||
+            lowerBody.contains("not found") ||
+            lowerBody.contains("does not exist") ||
+            lowerBody.contains("deprecated") ||
+            lowerBody.contains("decommissioned") ||
+            lowerBody.contains("retired") ||
+            lowerBody.contains("is not supported for generatecontent") ||
+            lowerBody.contains("unknown model")
+    }
+
+    private fun adaptParamsAfter400(
+        current: AdaptiveRequestParams,
+        lowerBody: String,
+        provider: LlmProviderType
+    ): AdaptiveRequestParams? {
+        var next = current
+        var changed = false
+
+        if (lowerBody.contains("temperature") && next.includeTemperature) {
+            next = next.copy(includeTemperature = false)
+            changed = true
+        }
+        if ((lowerBody.contains("top_p") || lowerBody.contains("topp") || lowerBody.contains("top_k")) && next.includeTopP) {
+            next = next.copy(includeTopP = false)
+            changed = true
+        }
+        if (lowerBody.contains("max_completion_tokens")) {
+            next = next.copy(
+                tokenLimitParam = if (next.tokenLimitParam == TokenLimitParam.MAX_TOKENS) {
+                    TokenLimitParam.MAX_COMPLETION_TOKENS
+                } else {
+                    TokenLimitParam.NONE
+                }
+            )
+            changed = true
+        } else if (lowerBody.contains("max_tokens")) {
+            next = next.copy(
+                tokenLimitParam = when {
+                    provider == LlmProviderType.OPENAI && next.tokenLimitParam == TokenLimitParam.MAX_TOKENS ->
+                        TokenLimitParam.MAX_COMPLETION_TOKENS
+                    provider == LlmProviderType.CLAUDE -> TokenLimitParam.MAX_TOKENS
+                    else -> TokenLimitParam.NONE
+                }
+            )
+            changed = true
+        }
+        if (lowerBody.contains("maxoutputtokens") || lowerBody.contains("max_output_tokens")) {
+            next = next.copy(tokenLimitParam = TokenLimitParam.NONE)
+            changed = true
+        }
+        if (next.attachMedia && (
+                lowerBody.contains("image") ||
+                    lowerBody.contains("vision") ||
+                    lowerBody.contains("document") ||
+                    lowerBody.contains("pdf") ||
+                    lowerBody.contains("multimodal") ||
+                    lowerBody.contains("unsupported content type")
+                )
+        ) {
+            next = next.copy(attachMedia = false)
+            changed = true
+        }
+
+        if (!changed) {
+            // Generic parameter cleanup retry
+            val stripped = current.copy(
+                includeTemperature = false,
+                includeTopP = false,
+                tokenLimitParam = if (provider == LlmProviderType.CLAUDE) TokenLimitParam.MAX_TOKENS else TokenLimitParam.NONE
+            )
+            return if (stripped != current) stripped else null
+        }
+        return next
+    }
+
+    protected fun extractErrorMessage(body: String): String {
+        if (body.isBlank()) return ""
+        return runCatching {
+            val root = json.parseToJsonElement(body).jsonObject
+            root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                ?: root["message"]?.jsonPrimitive?.contentOrNull
+                ?: body.take(180)
+        }.getOrElse { body.take(180) }
+    }
+
+    protected fun extractJsonObject(rawText: String): String {
         val cleaned = rawText
             .trim()
             .removePrefix("```json")
+            .removePrefix("```JSON")
             .removePrefix("```")
             .removeSuffix("```")
             .trim()
+        val firstBrace = cleaned.indexOf('{')
+        val lastBrace = cleaned.lastIndexOf('}')
+        return if (firstBrace >= 0 && lastBrace > firstBrace) {
+            cleaned.substring(firstBrace, lastBrace + 1)
+        } else {
+            cleaned
+        }
+    }
+
+    protected fun parseStructuredQuestionsJson(rawText: String): Result<LlmPageParseResult> {
+        val candidate = extractJsonObject(rawText)
         return runCatching {
-            json.decodeFromString<LlmPageParseResult>(cleaned)
+            json.decodeFromString<LlmPageParseResult>(candidate)
         }.recoverCatching {
             throw LlmError.InvalidSchema()
         }
     }
 
-    protected abstract suspend fun generateText(
-        apiKey: String,
-        systemPrompt: String,
-        userPrompt: String,
-        imageBytes: ByteArray? = null,
-        imageMimeType: String = "image/png"
-    ): Result<String>
+    protected fun parseChunkJson(rawText: String): Result<LlmChunkParseResult> {
+        val candidate = extractJsonObject(rawText)
+        return runCatching {
+            json.decodeFromString<LlmChunkParseResult>(candidate)
+        }.recoverCatching {
+            // Backward-compatible fallback if model returned only {"questions":[...]}
+            val pageOnly = json.decodeFromString<LlmPageParseResult>(candidate)
+            LlmChunkParseResult(questions = pageOnly.questions)
+        }.recoverCatching {
+            throw LlmError.InvalidSchema()
+        }
+    }
 
     override suspend fun testConnection(apiKey: String): Result<String> {
+        return testConnectionAndDiscoverModels(apiKey, null).map { it.turkishMessage }
+    }
+
+    override suspend fun testConnectionAndDiscoverModels(
+        apiKey: String,
+        preferredModel: String?
+    ): Result<LlmConnectionTestResult> {
         if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
-        return generateText(
+        val discoveredResult = listAvailableModels(apiKey)
+        // Propagate immediate auth errors from /models
+        discoveredResult.exceptionOrNull()?.let { err ->
+            if (err is LlmError.Unauthorized || err is LlmError.Offline) {
+                return Result.failure(err)
+            }
+        }
+        val discovered = discoveredResult.getOrDefault(emptyList())
+        val effectivePreferred = preferredModel?.trim()?.takeIf { it.isNotEmpty() }
+            ?: discovered.firstOrNull()?.id
+            ?: providerType.defaultModel
+
+        val ping = executeAdaptiveGeneration(
             apiKey = apiKey,
+            preferredModel = effectivePreferred,
             systemPrompt = "Kısa ve Türkçe yanıt ver.",
-            userPrompt = "Sadece 'Bağlantı başarılı' yaz."
-        ).map { "Bağlantı başarılı! ${providerType.displayName} yanıt verdi." }
+            userPrompt = "Sadece 'Bağlantı başarılı' yaz.",
+            isChunkParsing = false
+        )
+        return ping.map { outcome ->
+            val msg = if (discovered.isNotEmpty()) {
+                "Bağlantı başarılı! ${providerType.displayName} aktif model: ${outcome.resolvedModel} (${discovered.size} canlı model bulundu)."
+            } else {
+                "Bağlantı başarılı! ${providerType.displayName} aktif model: ${outcome.resolvedModel}."
+            }
+            LlmConnectionTestResult(
+                activeModel = outcome.resolvedModel,
+                discoveredModels = discovered,
+                turkishMessage = msg
+            )
+        }
     }
 
     override suspend fun repairPageStructure(
@@ -137,30 +432,80 @@ abstract class BaseHttpLlmProvider(
         pageNumber: Int
     ): Result<LlmPageParseResult> {
         if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
-        return generateText(
+        return executeAdaptiveGeneration(
             apiKey = apiKey,
+            preferredModel = null,
             systemPrompt = BlindAccessibilityPrompts.REPAIR_SYSTEM,
-            userPrompt = "Sayfa $pageNumber metni:\n$rawPageText"
+            userPrompt = "Sayfa $pageNumber metni:\n$rawPageText",
+            isChunkParsing = true
         ).fold(
-            onSuccess = { parseStructuredQuestionsJson(it) },
+            onSuccess = { parseStructuredQuestionsJson(it.rawBody) },
             onFailure = { Result.failure(it) }
         )
+    }
+
+    override suspend fun parseDocumentChunk(
+        apiKey: String,
+        preferredModel: String?,
+        chunkPrompt: String,
+        attachments: List<LlmMediaAttachment>,
+        onModelResolved: (String) -> Unit
+    ): Result<LlmChunkParseResult> {
+        if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
+        var lastFailure: Throwable = LlmError.InvalidSchema()
+        var currentModel = preferredModel
+
+        // At least 2 retries (3 total attempts per chunk)
+        repeat(3) { attempt ->
+            val outcome = executeAdaptiveGeneration(
+                apiKey = apiKey,
+                preferredModel = currentModel,
+                systemPrompt = BlindAccessibilityPrompts.CHUNK_PARSE_SYSTEM,
+                userPrompt = chunkPrompt,
+                attachments = attachments,
+                isChunkParsing = true,
+                onModelResolved = { resolved ->
+                    currentModel = resolved
+                    onModelResolved(resolved)
+                }
+            )
+            outcome.fold(
+                onSuccess = { gen ->
+                    val parsed = parseChunkJson(gen.rawBody)
+                    if (parsed.isSuccess) return parsed
+                    lastFailure = parsed.exceptionOrNull() ?: LlmError.InvalidSchema()
+                },
+                onFailure = { err ->
+                    lastFailure = err
+                    // Do not waste retries on invalid API key or hard offline error
+                    if (err is LlmError.Unauthorized || err is LlmError.MissingApiKey || err is LlmError.Offline) {
+                        return Result.failure(err)
+                    }
+                }
+            )
+            if (attempt < 2) {
+                delay(500L * (attempt + 1))
+            }
+        }
+        return Result.failure(lastFailure)
     }
 
     override suspend fun describeFigureForBlindStudent(
         apiKey: String,
         figureBytes: ByteArray,
         mimeType: String,
-        questionContext: String
+        questionContext: String,
+        preferredModel: String?
     ): Result<String> {
         if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
-        return generateText(
+        return executeAdaptiveGeneration(
             apiKey = apiKey,
+            preferredModel = preferredModel,
             systemPrompt = BlindAccessibilityPrompts.FIGURE_SYSTEM,
             userPrompt = "Soru bağlamı: $questionContext\nLütfen görseli cevabı açık etmeden betimle.",
-            imageBytes = figureBytes,
-            imageMimeType = mimeType
-        )
+            attachments = listOf(LlmMediaAttachment(mimeType, figureBytes)),
+            isChunkParsing = false
+        ).map { it.rawBody }
     }
 
     override suspend fun explainQuestionForBlindStudent(
@@ -169,7 +514,8 @@ abstract class BaseHttpLlmProvider(
         optionsText: String,
         userAnswerLabel: String?,
         correctAnswerLabel: String?,
-        targetExam: TargetExam
+        targetExam: TargetExam,
+        preferredModel: String?
     ): Result<String> {
         if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
         val prompt = buildString {
@@ -179,11 +525,13 @@ abstract class BaseHttpLlmProvider(
             appendLine("Doğru cevap: ${correctAnswerLabel ?: "Bilinmiyor"}")
             appendLine("Adım adım, sesli dinlemeye uygun Türkçe çözüm açıkla.")
         }
-        return generateText(
+        return executeAdaptiveGeneration(
             apiKey = apiKey,
+            preferredModel = preferredModel,
             systemPrompt = BlindAccessibilityPrompts.explainSystem(targetExam),
-            userPrompt = prompt
-        )
+            userPrompt = prompt,
+            isChunkParsing = false
+        ).map { it.rawBody }
     }
 }
 
@@ -191,38 +539,78 @@ abstract class BaseHttpLlmProvider(
 open class OpenAiCompatibleProvider(
     override val providerType: LlmProviderType,
     private val endpointUrl: String,
-    private val modelName: String,
+    private val modelsUrl: String,
     client: OkHttpClient,
     json: Json
 ) : BaseHttpLlmProvider(client, json) {
 
-    override suspend fun generateText(
+    override suspend fun listAvailableModels(apiKey: String): Result<List<LlmModelInfo>> {
+        if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
+        val raw = executeRawWithBackoff {
+            Request.Builder()
+                .url(modelsUrl)
+                .header("Authorization", "Bearer $apiKey")
+                .get()
+                .build()
+        }.getOrElse { return Result.failure(it) }
+
+        return when (raw.code) {
+            in 200..299 -> runCatching {
+                val arr = json.parseToJsonElement(raw.body).jsonObject["data"]?.jsonArray ?: JsonArray(emptyList())
+                arr.mapNotNull { el ->
+                    val id = el.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                    if (isExcludedModelId(id)) return@mapNotNull null
+                    LlmModelInfo(
+                        id = id,
+                        displayName = id,
+                        supportsVision = inferOpenAiCompatibleVisionSupport(providerType, id),
+                        supportsPdfDocument = false
+                    )
+                }.distinctBy { it.id }
+                    .sortedByDescending { it.id in providerType.fallbackModels }
+            }.recoverCatching { throw LlmError.InvalidSchema() }
+            401, 403 -> Result.failure(LlmError.Unauthorized())
+            429, 503 -> Result.failure(LlmError.RateLimited())
+            else -> Result.failure(LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body)))
+        }
+    }
+
+    override fun buildGenerationRequest(
         apiKey: String,
+        model: String,
         systemPrompt: String,
         userPrompt: String,
-        imageBytes: ByteArray?,
-        imageMimeType: String
-    ): Result<String> {
-        val userContent = if (imageBytes != null && providerType != LlmProviderType.DEEPSEEK) {
-            val b64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+        attachments: List<LlmMediaAttachment>,
+        params: AdaptiveRequestParams
+    ): Request {
+        val imageAttachments = if (providerType == LlmProviderType.DEEPSEEK) {
+            emptyList()
+        } else {
+            attachments.filter { it.mimeType.startsWith("image/") }
+        }
+
+        val userContent = if (imageAttachments.isNotEmpty()) {
             buildJsonArray {
                 add(buildJsonObject {
                     put("type", "text")
                     put("text", userPrompt)
                 })
-                add(buildJsonObject {
-                    put("type", "image_url")
-                    put("image_url", buildJsonObject {
-                        put("url", "data:$imageMimeType;base64,$b64")
+                imageAttachments.forEach { media ->
+                    val b64 = Base64.encodeToString(media.bytes, Base64.NO_WRAP)
+                    add(buildJsonObject {
+                        put("type", "image_url")
+                        put("image_url", buildJsonObject {
+                            put("url", "data:${media.mimeType};base64,$b64")
+                        })
                     })
-                })
+                }
             }
         } else {
             JsonPrimitive(userPrompt)
         }
 
         val payload = buildJsonObject {
-            put("model", modelName)
+            put("model", model)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
                     put("role", "system")
@@ -233,24 +621,65 @@ open class OpenAiCompatibleProvider(
                     put("content", userContent)
                 })
             })
-            put("temperature", 0.2)
+            if (params.includeTemperature) {
+                put("temperature", params.temperature)
+            }
+            when (params.tokenLimitParam) {
+                TokenLimitParam.MAX_TOKENS -> put("max_tokens", params.maxOutputTokens)
+                TokenLimitParam.MAX_COMPLETION_TOKENS -> put("max_completion_tokens", params.maxOutputTokens)
+                else -> Unit
+            }
         }
 
-        return executeWithBackoff {
-            Request.Builder()
-                .url(endpointUrl)
-                .header("Authorization", "Bearer $apiKey")
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-        }.mapCatching { body ->
-            runCatching {
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["choices"]?.jsonArray?.firstOrNull()
-                    ?.jsonObject?.get("message")?.jsonObject
-                    ?.get("content")?.jsonPrimitive?.contentOrNull
-                    ?: throw LlmError.InvalidSchema()
-            }.getOrElse { throw LlmError.InvalidSchema() }
+        return Request.Builder()
+            .url(endpointUrl)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    override fun extractGeneratedText(responseBody: String): String {
+        val obj = json.parseToJsonElement(responseBody).jsonObject
+        val msgContent = obj["choices"]?.jsonArray?.firstOrNull()
+            ?.jsonObject?.get("message")?.jsonObject?.get("content")
+        return when (msgContent) {
+            is JsonPrimitive -> msgContent.contentOrNull ?: throw LlmError.InvalidSchema()
+            is JsonArray -> msgContent.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+                .joinToString("\n").ifBlank { throw LlmError.InvalidSchema() }
+            else -> throw LlmError.InvalidSchema()
+        }
+    }
+
+    companion object {
+        private val excludedTokens = listOf(
+            "whisper", "tts", "dall-e", "embedding", "moderation",
+            "babbage", "davinci", "realtime", "audio", "transcribe",
+            "imagine", "aurora"
+        )
+
+        private fun isExcludedModelId(id: String): Boolean {
+            val lower = id.lowercase()
+            return excludedTokens.any { lower.contains(it) }
+        }
+
+        internal fun inferOpenAiCompatibleVisionSupport(provider: LlmProviderType, modelId: String): Boolean {
+            val lower = modelId.lowercase()
+            return when (provider) {
+                LlmProviderType.OPENAI -> lower.contains("gpt-4o") ||
+                    lower.contains("gpt-4.1") ||
+                    lower.contains("gpt-4.5") ||
+                    lower.contains("gpt-5") ||
+                    lower.startsWith("o3") ||
+                    lower.startsWith("o4") ||
+                    lower.contains("vision") ||
+                    lower.contains("omni")
+                LlmProviderType.GROK -> lower.contains("vision") ||
+                    lower.contains("grok-3") ||
+                    lower.contains("grok-4")
+                LlmProviderType.DEEPSEEK -> lower.contains("vl") || lower.contains("vision")
+                else -> true
+            }
         }
     }
 }
@@ -258,7 +687,7 @@ open class OpenAiCompatibleProvider(
 class OpenAiLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProvider(
     providerType = LlmProviderType.OPENAI,
     endpointUrl = "https://api.openai.com/v1/chat/completions",
-    modelName = LlmProviderType.OPENAI.defaultModel,
+    modelsUrl = "https://api.openai.com/v1/models",
     client = client,
     json = json
 )
@@ -266,7 +695,7 @@ class OpenAiLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProv
 class GrokLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProvider(
     providerType = LlmProviderType.GROK,
     endpointUrl = "https://api.x.ai/v1/chat/completions",
-    modelName = LlmProviderType.GROK.defaultModel,
+    modelsUrl = "https://api.x.ai/v1/models",
     client = client,
     json = json
 )
@@ -274,7 +703,7 @@ class GrokLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProvid
 class DeepSeekLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProvider(
     providerType = LlmProviderType.DEEPSEEK,
     endpointUrl = "https://api.deepseek.com/chat/completions",
-    modelName = LlmProviderType.DEEPSEEK.defaultModel,
+    modelsUrl = "https://api.deepseek.com/models",
     client = client,
     json = json
 )
@@ -285,20 +714,69 @@ class GeminiLlmProvider(
 ) : BaseHttpLlmProvider(client, json) {
     override val providerType: LlmProviderType = LlmProviderType.GEMINI
 
-    override suspend fun generateText(
+    override fun initialRequestParams(isChunkParsing: Boolean): AdaptiveRequestParams =
+        AdaptiveRequestParams(
+            // CRITICAL: Never send temperature, topP, or topK to Gemini 3.x / 4.x models
+            includeTemperature = false,
+            includeTopP = false,
+            tokenLimitParam = TokenLimitParam.MAX_OUTPUT_TOKENS,
+            maxOutputTokens = if (isChunkParsing) 16384 else 4096,
+            attachMedia = true
+        )
+
+    override suspend fun listAvailableModels(apiKey: String): Result<List<LlmModelInfo>> {
+        if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
+        val raw = executeRawWithBackoff {
+            Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey&pageSize=100")
+                .get()
+                .build()
+        }.getOrElse { return Result.failure(it) }
+
+        return when (raw.code) {
+            in 200..299 -> runCatching {
+                val arr = json.parseToJsonElement(raw.body).jsonObject["models"]?.jsonArray ?: JsonArray(emptyList())
+                val exclude = listOf("embedding", "tts", "transcribe", "lyria", "imagen", "aqa", "decision", "genie")
+                arr.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val rawName = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val id = rawName.removePrefix("models/").trim()
+                    val lower = id.lowercase()
+                    if (exclude.any { lower.contains(it) }) return@mapNotNull null
+                    val methods = obj["supportedGenerationMethods"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    if (methods.isNotEmpty() && "generateContent" !in methods) return@mapNotNull null
+                    val display = obj["displayName"]?.jsonPrimitive?.contentOrNull ?: id
+                    LlmModelInfo(
+                        id = id,
+                        displayName = display,
+                        supportsVision = true,
+                        supportsPdfDocument = true
+                    )
+                }.distinctBy { it.id }
+                    .sortedByDescending { it.id in providerType.fallbackModels }
+            }.recoverCatching { throw LlmError.InvalidSchema() }
+            401, 403 -> Result.failure(LlmError.Unauthorized())
+            429, 503 -> Result.failure(LlmError.RateLimited())
+            else -> Result.failure(LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body)))
+        }
+    }
+
+    override fun buildGenerationRequest(
         apiKey: String,
+        model: String,
         systemPrompt: String,
         userPrompt: String,
-        imageBytes: ByteArray?,
-        imageMimeType: String
-    ): Result<String> {
+        attachments: List<LlmMediaAttachment>,
+        params: AdaptiveRequestParams
+    ): Request {
         val parts = buildJsonArray {
             add(buildJsonObject { put("text", userPrompt) })
-            if (imageBytes != null) {
-                val b64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+            attachments.forEach { media ->
+                val b64 = Base64.encodeToString(media.bytes, Base64.NO_WRAP)
                 add(buildJsonObject {
                     put("inlineData", buildJsonObject {
-                        put("mimeType", imageMimeType)
+                        put("mimeType", media.mimeType)
                         put("data", b64)
                     })
                 })
@@ -317,25 +795,30 @@ class GeminiLlmProvider(
                     put("parts", parts)
                 })
             })
+            if (params.tokenLimitParam == TokenLimitParam.MAX_OUTPUT_TOKENS) {
+                put("generationConfig", buildJsonObject {
+                    put("maxOutputTokens", params.maxOutputTokens)
+                })
+            }
         }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/${providerType.defaultModel}:generateContent?key=$apiKey"
-        return executeWithBackoff {
-            Request.Builder()
-                .url(url)
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-        }.mapCatching { body ->
-            runCatching {
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["candidates"]?.jsonArray?.firstOrNull()
-                    ?.jsonObject?.get("content")?.jsonObject
-                    ?.get("parts")?.jsonArray?.firstOrNull()
-                    ?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-                    ?: throw LlmError.InvalidSchema()
-            }.getOrElse { throw LlmError.InvalidSchema() }
-        }
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/${model.removePrefix("models/")}:generateContent?key=$apiKey"
+        return Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    override fun extractGeneratedText(responseBody: String): String {
+        val obj = json.parseToJsonElement(responseBody).jsonObject
+        val parts = obj["candidates"]?.jsonArray?.firstOrNull()
+            ?.jsonObject?.get("content")?.jsonObject
+            ?.get("parts")?.jsonArray
+            ?: throw LlmError.InvalidSchema()
+        val combined = parts.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+            .joinToString("\n")
+        return combined.ifBlank { throw LlmError.InvalidSchema() }
     }
 }
 
@@ -345,24 +828,77 @@ class ClaudeLlmProvider(
 ) : BaseHttpLlmProvider(client, json) {
     override val providerType: LlmProviderType = LlmProviderType.CLAUDE
 
-    override suspend fun generateText(
+    override fun initialRequestParams(isChunkParsing: Boolean): AdaptiveRequestParams =
+        AdaptiveRequestParams(
+            includeTemperature = false,
+            includeTopP = false,
+            tokenLimitParam = TokenLimitParam.MAX_TOKENS,
+            maxOutputTokens = if (isChunkParsing) 8192 else 2048,
+            attachMedia = true
+        )
+
+    override suspend fun listAvailableModels(apiKey: String): Result<List<LlmModelInfo>> {
+        if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
+        val raw = executeRawWithBackoff {
+            Request.Builder()
+                .url("https://api.anthropic.com/v1/models?limit=100")
+                .header("x-api-key", apiKey)
+                .header("anthropic-version", "2023-06-01")
+                .get()
+                .build()
+        }.getOrElse { return Result.failure(it) }
+
+        return when (raw.code) {
+            in 200..299 -> runCatching {
+                val arr = json.parseToJsonElement(raw.body).jsonObject["data"]?.jsonArray ?: JsonArray(emptyList())
+                arr.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                    val display = obj["display_name"]?.jsonPrimitive?.contentOrNull ?: id
+                    LlmModelInfo(
+                        id = id,
+                        displayName = display,
+                        supportsVision = true,
+                        supportsPdfDocument = true
+                    )
+                }.distinctBy { it.id }
+            }.recoverCatching { throw LlmError.InvalidSchema() }
+            401, 403 -> Result.failure(LlmError.Unauthorized())
+            429, 503 -> Result.failure(LlmError.RateLimited())
+            else -> Result.failure(LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body)))
+        }
+    }
+
+    override fun buildGenerationRequest(
         apiKey: String,
+        model: String,
         systemPrompt: String,
         userPrompt: String,
-        imageBytes: ByteArray?,
-        imageMimeType: String
-    ): Result<String> {
+        attachments: List<LlmMediaAttachment>,
+        params: AdaptiveRequestParams
+    ): Request {
         val contentArray = buildJsonArray {
-            if (imageBytes != null) {
-                val b64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
-                add(buildJsonObject {
-                    put("type", "image")
-                    put("source", buildJsonObject {
-                        put("type", "base64")
-                        put("media_type", imageMimeType)
-                        put("data", b64)
+            attachments.forEach { media ->
+                val b64 = Base64.encodeToString(media.bytes, Base64.NO_WRAP)
+                if (media.mimeType == "application/pdf") {
+                    add(buildJsonObject {
+                        put("type", "document")
+                        put("source", buildJsonObject {
+                            put("type", "base64")
+                            put("media_type", "application/pdf")
+                            put("data", b64)
+                        })
                     })
-                })
+                } else {
+                    add(buildJsonObject {
+                        put("type", "image")
+                        put("source", buildJsonObject {
+                            put("type", "base64")
+                            put("media_type", media.mimeType)
+                            put("data", b64)
+                        })
+                    })
+                }
             }
             add(buildJsonObject {
                 put("type", "text")
@@ -371,8 +907,8 @@ class ClaudeLlmProvider(
         }
 
         val payload = buildJsonObject {
-            put("model", providerType.defaultModel)
-            put("max_tokens", 1024)
+            put("model", model)
+            put("max_tokens", params.maxOutputTokens)
             put("system", systemPrompt)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -382,21 +918,20 @@ class ClaudeLlmProvider(
             })
         }
 
-        return executeWithBackoff {
-            Request.Builder()
-                .url("https://api.anthropic.com/v1/messages")
-                .header("x-api-key", apiKey)
-                .header("anthropic-version", "2023-06-01")
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-        }.mapCatching { body ->
-            runCatching {
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["content"]?.jsonArray?.firstOrNull()
-                    ?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-                    ?: throw LlmError.InvalidSchema()
-            }.getOrElse { throw LlmError.InvalidSchema() }
-        }
+        return Request.Builder()
+            .url("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", apiKey)
+            .header("anthropic-version", "2023-06-01")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    override fun extractGeneratedText(responseBody: String): String {
+        val obj = json.parseToJsonElement(responseBody).jsonObject
+        val arr = obj["content"]?.jsonArray ?: throw LlmError.InvalidSchema()
+        val combined = arr.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+            .joinToString("\n")
+        return combined.ifBlank { throw LlmError.InvalidSchema() }
     }
 }

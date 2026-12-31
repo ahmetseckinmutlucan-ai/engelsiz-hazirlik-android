@@ -611,6 +611,122 @@ class AccessibilityScreensTest {
         )
     }
 
+    @Test
+    fun quizScreen_displaysStrictlyOneActiveQuestionAtATimeAndNavigatesPrevNext() {
+        val opts = listOf(
+            QuestionOption("A", "Seçenek A", "Seçenek A"),
+            QuestionOption("B", "Seçenek B", "Seçenek B"),
+            QuestionOption("C", "Seçenek C", "Seçenek C"),
+            QuestionOption("D", "Seçenek D", "Seçenek D")
+        )
+        val q1 = QuestionEntity(
+            id = "q_single_1",
+            bookId = "b1",
+            sectionId = "s1",
+            questionNumber = 1,
+            displayText = "BİRİNCİ_BENZERSİZ_SORU_METNİ",
+            spokenText = "BİRİNCİ_BENZERSİZ_SORU_METNİ",
+            optionsJson = json.encodeToString(opts),
+            correctOptionIndex = 0
+        )
+        val q2 = q1.copy(
+            id = "q_single_2",
+            questionNumber = 2,
+            displayText = "İKİNCİ_BENZERSİZ_SORU_METNİ",
+            spokenText = "İKİNCİ_BENZERSİZ_SORU_METNİ"
+        )
+        val q3 = q1.copy(
+            id = "q_single_3",
+            questionNumber = 3,
+            displayText = "ÜÇÜNCÜ_BENZERSİZ_SORU_METNİ",
+            spokenText = "ÜÇÜNCÜ_BENZERSİZ_SORU_METNİ"
+        )
+        val indexState = androidx.compose.runtime.mutableIntStateOf(0)
+        composeRule.setContent {
+            EngelsizHazirlikTheme {
+                QuizScreenContent(
+                    state = QuizUiState(
+                        attempt = AttemptEntity(
+                            id = "a_single",
+                            bookId = "b1",
+                            sectionId = "s1",
+                            title = "Genel Yetenek",
+                            totalQuestions = 3
+                        ),
+                        questions = listOf(q1, q2, q3),
+                        answersByQuestionId = emptyMap(),
+                        optionsByQuestionId = mapOf(q1.id to opts, q2.id to opts, q3.id to opts),
+                        currentIndex = indexState.intValue
+                    ),
+                    onSelectOption = {},
+                    onPrevQuestion = { if (indexState.intValue > 0) indexState.intValue-- },
+                    onNextQuestion = { if (indexState.intValue < 2) indexState.intValue++ },
+                    onJumpToQuestion = { indexState.intValue = it },
+                    onJumpToFirstBlank = {},
+                    onToggleFlag = {},
+                    onToggleFavorite = {},
+                    onSaveNote = {},
+                    onDescribeFigure = {},
+                    onAnnounce = {},
+                    onFinishAttempt = {},
+                    onConfirmExit = {}
+                )
+            }
+        }
+
+        // At Soru 1 / 3 -> ONLY Q1 is visible in the entire semantics tree
+        composeRule.onAllNodesWithText("BİRİNCİ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().let {
+            assertEquals("Only Q1 must be visible at index 0", 1, it.size)
+        }
+        assertEquals(0, composeRule.onAllNodesWithText("İKİNCİ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("ÜÇÜNCÜ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+
+        // Tap "Sonraki Soru" -> ONLY Q2 is visible
+        composeRule.onNodeWithText("Sonraki Soru").assertIsDisplayed()
+        composeRule.onNode(hasText("Sonraki Soru")).fetchSemanticsNode().let { node ->
+            node.config[SemanticsActions.OnClick].action?.invoke()
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("BİRİNCİ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, composeRule.onAllNodesWithText("İKİNCİ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("ÜÇÜNCÜ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+
+        // Tap "Önceki Soru" -> ONLY Q1 is visible again
+        composeRule.onNode(hasText("Önceki Soru")).fetchSemanticsNode().let { node ->
+            node.config[SemanticsActions.OnClick].action?.invoke()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, composeRule.onAllNodesWithText("BİRİNCİ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("İKİNCİ_BENZERSİZ_SORU_METNİ", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun importReportDialogPassesAccessibilityAudit() {
+        composeRule.setContent {
+            EngelsizHazirlikTheme {
+                com.engelsizhazirlik.app.ui.screens.library.ImportReportDialog(
+                    report = com.engelsizhazirlik.app.domain.model.ImportSummaryReport(
+                        bookId = "b_rep",
+                        bookTitle = "EKPSS 2026 Deneme",
+                        totalPagesScanned = 12,
+                        ocrPagesCount = 3,
+                        methodUsed = "Google Gemini (gemini-3.8-flash • Multimodal PDF)",
+                        sections = listOf(
+                            com.engelsizhazirlik.app.domain.model.ImportSectionSummary("Genel Yetenek", SectionType.EXAM.name, 30),
+                            com.engelsizhazirlik.app.domain.model.ImportSectionSummary("Genel Kültür", SectionType.EXAM.name, 30)
+                        ),
+                        totalQuestions = 60,
+                        answerKeyStatus = "Tümü eşleşti (60 soru)",
+                        warningMessage = null
+                    ),
+                    onOpenBook = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        auditEntireTree(composeRule, expectedPaneTitle = "Kitap ayrıştırma özet raporu penceresi", expectHeading = true)
+    }
+
     private fun collectAllNodes(rule: ComposeContentTestRule): List<SemanticsNode> {
         val result = mutableListOf<SemanticsNode>()
         fun walk(node: SemanticsNode) {

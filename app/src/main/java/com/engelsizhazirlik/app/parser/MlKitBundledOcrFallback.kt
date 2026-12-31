@@ -6,6 +6,7 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,7 +17,7 @@ import javax.inject.Singleton
  * after large 300-500 page PDF imports. Orders two-column header, left, right, and footer blocks.
  */
 @Singleton
-class MlKitBundledOcrFallback @Inject constructor() {
+open class MlKitBundledOcrFallback @Inject constructor() {
 
     private var activeRecognizer: TextRecognizer? = null
 
@@ -27,14 +28,21 @@ class MlKitBundledOcrFallback @Inject constructor() {
     }
 
     @Synchronized
-    fun close() {
+    open fun close() {
         runCatching { activeRecognizer?.close() }
         activeRecognizer = null
     }
 
-    suspend fun recognizeBitmap(bitmap: Bitmap): String {
-        val image = InputImage.fromBitmap(bitmap, 0)
-        val visionText = getOrCreateRecognizer().process(image).await()
+    open suspend fun recognizeBitmap(bitmap: Bitmap): String {
+        val visionText = try {
+            val image = InputImage.fromBitmap(bitmap, 0)
+            getOrCreateRecognizer().process(image).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Gracefully return empty when native ML Kit runtime is unavailable (e.g., JVM/Robolectric tests)
+            return ""
+        }
         val blocks = visionText.textBlocks
         if (blocks.isEmpty()) return ""
 

@@ -249,54 +249,60 @@ fun QuizScreenContent(
             }
         },
         bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            androidx.compose.material3.Surface(
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surface
             ) {
-                if (isLastQuestion && blankCount > 0) {
-                    AccessibleOutlinedButton(
-                        onClick = onJumpToFirstBlank,
-                        onClickLabel = stringResource(R.string.quiz_blank_return_click),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.quiz_blank_return_button, blankCount))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AccessibleOutlinedButton(
-                        onClick = onPrevQuestion,
-                        onClickLabel = stringResource(R.string.custom_prev_question),
-                        enabled = state.currentIndex > 0,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.quiz_prev))
+                    if (isLastQuestion && blankCount > 0) {
+                        AccessibleOutlinedButton(
+                            onClick = onJumpToFirstBlank,
+                            onClickLabel = stringResource(R.string.quiz_blank_return_click),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.quiz_blank_return_button, blankCount))
+                        }
                     }
-                    AccessibleOutlinedButton(
-                        onClick = onToggleFlag,
-                        onClickLabel = stringResource(
-                            if (answer?.isFlagged == true) R.string.quiz_unflag_click else R.string.quiz_flag_click
-                        ),
-                        modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            stringResource(
-                                if (answer?.isFlagged == true) R.string.quiz_flagged else R.string.quiz_flag
+                        AccessibleOutlinedButton(
+                            onClick = onPrevQuestion,
+                            onClickLabel = stringResource(R.string.custom_prev_question),
+                            enabled = state.currentIndex > 0,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.quiz_prev))
+                        }
+                        AccessibleOutlinedButton(
+                            onClick = onToggleFlag,
+                            onClickLabel = stringResource(
+                                if (answer?.isFlagged == true) R.string.quiz_unflag_click else R.string.quiz_flag_click
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (answer?.isFlagged == true) R.string.quiz_flagged else R.string.quiz_flag
+                                )
                             )
-                        )
-                    }
-                    AccessibleButton(
-                        onClick = if (isLastQuestion) onFinishAttempt else onNextQuestion,
-                        onClickLabel = stringResource(
-                            if (isLastQuestion) R.string.quiz_finish else R.string.custom_next_question
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(if (isLastQuestion) R.string.quiz_finish else R.string.quiz_next))
+                        }
+                        AccessibleButton(
+                            onClick = if (isLastQuestion) onFinishAttempt else onNextQuestion,
+                            onClickLabel = stringResource(
+                                if (isLastQuestion) R.string.quiz_finish else R.string.custom_next_question
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(if (isLastQuestion) R.string.quiz_finish else R.string.quiz_next))
+                        }
                     }
                 }
             }

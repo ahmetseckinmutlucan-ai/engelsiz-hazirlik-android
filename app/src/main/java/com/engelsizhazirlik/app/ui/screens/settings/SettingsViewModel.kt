@@ -34,12 +34,27 @@ data class SettingsUiState(
     val user: AuthUser = AuthUser("local_guest", null, "Yerel Misafir", true),
     val apiKeyDraft: String = "",
     val apiKeyError: String? = null,
+    val customModelDraft: String = "",
+    val customModelError: String? = null,
     val hasSavedKeyForProvider: Boolean = false,
     val aiTestRunning: Boolean = false,
     val statusMessage: String? = null,
     val isError: Boolean = false,
     val accountDeletedNavigateOnboarding: Boolean = false
-)
+) {
+    val activeModel: String
+        get() = settings.effectiveModelFor(settings.selectedLlmProvider)
+
+    val availableModels: List<String>
+        get() {
+            val provider = settings.selectedLlmProvider
+            val discovered = settings.discoveredModelsByProvider[provider].orEmpty()
+            return (listOf(activeModel) + discovered + provider.fallbackModels)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+}
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -69,11 +84,13 @@ class SettingsViewModel @Inject constructor(
                     val current = _uiState.value
                     val providerChanged = current.settings.selectedLlmProvider != settings.selectedLlmProvider
                     val savedKey = apiKeyStore.getApiKey(settings.selectedLlmProvider)
+                    val effectiveModel = settings.effectiveModelFor(settings.selectedLlmProvider)
                     _uiState.value = current.copy(
                         settings = settings,
                         user = user,
                         hasSavedKeyForProvider = savedKey.isNotBlank(),
-                        apiKeyDraft = if (providerChanged) savedKey else current.apiKeyDraft.ifEmpty { savedKey }
+                        apiKeyDraft = if (providerChanged) savedKey else current.apiKeyDraft.ifEmpty { savedKey },
+                        customModelDraft = if (providerChanged) effectiveModel else current.customModelDraft.ifEmpty { effectiveModel }
                     )
                 }
         }
@@ -96,9 +113,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesRepository.setSelectedLlmProvider(provider)
             val saved = apiKeyStore.getApiKey(provider)
+            val effectiveModel = _uiState.value.settings.effectiveModelFor(provider)
             _uiState.value = _uiState.value.copy(
                 apiKeyDraft = saved,
                 apiKeyError = null,
+                customModelDraft = effectiveModel,
+                customModelError = null,
                 hasSavedKeyForProvider = saved.isNotBlank()
             )
         }
@@ -106,6 +126,37 @@ class SettingsViewModel @Inject constructor(
 
     fun onApiKeyDraftChanged(value: String) {
         _uiState.value = _uiState.value.copy(apiKeyDraft = value, apiKeyError = null)
+    }
+
+    fun onCustomModelDraftChanged(value: String) {
+        _uiState.value = _uiState.value.copy(customModelDraft = value, customModelError = null)
+    }
+
+    fun selectModelForCurrentProvider(modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isEmpty()) return
+        val provider = _uiState.value.settings.selectedLlmProvider
+        viewModelScope.launch {
+            preferencesRepository.setSelectedModelForProvider(provider, clean)
+            _uiState.value = _uiState.value.copy(
+                customModelDraft = clean,
+                customModelError = null,
+                statusMessage = context.getString(R.string.settings_ai_custom_model_saved, clean),
+                isError = false
+            )
+        }
+    }
+
+    fun applyCustomModel() {
+        val draft = _uiState.value.customModelDraft.trim()
+        if (draft.isEmpty()) {
+            _uiState.value = _uiState.value.copy(
+                customModelError = context.getString(R.string.settings_ai_custom_model_empty),
+                isError = true
+            )
+            return
+        }
+        selectModelForCurrentProvider(draft)
     }
 
     fun saveApiKey() {
@@ -148,16 +199,23 @@ class SettingsViewModel @Inject constructor(
             return
         }
         val provider = _uiState.value.settings.selectedLlmProvider
+        val preferredModel = _uiState.value.customModelDraft.trim().takeIf { it.isNotEmpty() }
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(aiTestRunning = true, apiKeyError = null, statusMessage = null)
-            val result = llmRouter.testConnection(provider, draft)
+            _uiState.value = _uiState.value.copy(
+                aiTestRunning = true,
+                apiKeyError = null,
+                customModelError = null,
+                statusMessage = null
+            )
+            val result = llmRouter.testAndDiscoverModels(provider, draft, preferredModel)
             result.fold(
-                onSuccess = { msg ->
+                onSuccess = { outcome ->
                     apiKeyStore.saveApiKey(provider, draft)
                     _uiState.value = _uiState.value.copy(
                         aiTestRunning = false,
                         hasSavedKeyForProvider = true,
-                        statusMessage = msg,
+                        customModelDraft = outcome.activeModel,
+                        statusMessage = outcome.turkishMessage,
                         isError = false
                     )
                 },

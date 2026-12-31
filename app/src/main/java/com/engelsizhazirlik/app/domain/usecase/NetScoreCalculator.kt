@@ -28,7 +28,11 @@ object NetScoreCalculator {
         val safeWrong = wrongCount.coerceAtLeast(0)
         val safeBlank = blankCount.coerceAtLeast(0)
         val divisor = targetExam.wrongPerRight
-        val rawNet = safeCorrect - (safeWrong.toDouble() / divisor.toDouble())
+        val rawNet = if (divisor <= 0) {
+            safeCorrect.toDouble()
+        } else {
+            safeCorrect - (safeWrong.toDouble() / divisor.toDouble())
+        }
         val rounded = round(rawNet * 100.0) / 100.0
         return NetScoreResult(
             correctCount = safeCorrect,

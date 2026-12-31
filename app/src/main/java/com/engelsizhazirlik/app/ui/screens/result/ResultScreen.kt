@@ -106,10 +106,13 @@ fun ResultScreenContent(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        val ruleText = if (state.targetExam == TargetExam.LGS) {
-                            stringResource(R.string.result_rule_lgs)
-                        } else {
-                            stringResource(R.string.result_rule_standard, state.targetExam.displayName)
+                        val ruleText = when {
+                            state.targetExam.wrongPerRight <= 0 ->
+                                stringResource(R.string.result_rule_no_penalty, state.targetExam.displayName)
+                            state.targetExam == TargetExam.LGS ->
+                                stringResource(R.string.result_rule_lgs)
+                            else ->
+                                stringResource(R.string.result_rule_standard, state.targetExam.displayName)
                         }
                         Text(
                             text = ruleText,

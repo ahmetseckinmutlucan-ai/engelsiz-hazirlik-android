@@ -275,6 +275,7 @@
     <string name="result_net_label">Net: %1$s</string>
     <string name="result_rule_lgs">LGS kuralı uygulandı: 3 yanlış 1 doğruyu götürür.</string>
     <string name="result_rule_standard">%1$s kuralı uygulandı: 4 yanlış 1 doğruyu götürür.</string>
+    <string name="result_rule_no_penalty">%1$s kuralı uygulandı: yanlışlar doğruyu götürmez.</string>
     <string name="result_no_answer_key_notice">Bu testte cevap anahtarı bulunmadığı için doğru, yanlış ve net değerlendirmesi yapılamadı. Kitap içeriğinden sonradan cevap anahtarı ekleyebilirsiniz.</string>
     <string name="result_go_wrongs">Yanlışlarıma Git</string>
     <string name="result_go_wrongs_click">Yanlış ve boş soruları tek tek incele</string>
@@ -316,7 +317,7 @@
     <!-- Ayarlar -->
     <string name="settings_title">Ayarlar</string>
     <string name="settings_section_exam">1. Hedef Sınavım</string>
-    <string name="settings_section_exam_desc">Net hesaplama kuralı (LGS için 3 yanlış, diğerleri için 4 yanlış) ve yapay zeka çözüm düzeyi buna göre ayarlanır.</string>
+    <string name="settings_section_exam_desc">Net hesaplama kuralı (LGS için 3 yanlış, YDS/YÖKDİL için yanlışsız, diğerleri için 4 yanlış) ve yapay zeka çözüm düzeyi buna göre ayarlanır.</string>
     <string name="settings_select_exam_click">%1$s hedef sınavını seç</string>
     <string name="settings_section_study_mode">2. Çalışma Modu</string>
     <string name="settings_mode_exam">Sınav Modu</string>
@@ -365,16 +366,24 @@
     <string name="settings_negative_stem_desc">Değildir, yanlıştır, söylenemez gibi köklerin başına &quot;Dikkat, olumsuz soru&quot; uyarısı ekler.</string>
 
     <string name="settings_section_ai">8. Yapay Zeka (API Anahtarı) Ayarları</string>
-    <string name="settings_ai_info">Cihaz içi motor ücretsiz ve çevrimdışı çalışır. Kendi API anahtarınızı eklediğinizde karmaşık/matematikli kitaplarda doğruluk artışı, görsel betimleme ve adım adım sesli çözüm açıklaması kazanırsınız. Anahtarınız yalnızca cihazınızda şifrelenerek saklanır.</string>
+    <string name="settings_ai_info">Cihaz içi motor ücretsiz ve çevrimdışı çalışır. Kendi API anahtarınızı eklediğinizde 2–3 sayfalık paketlerle multimodal PDF ayrıştırma, görsel betimleme ve adım adım sesli çözüm açıklaması kazanırsınız. Anahtarınız yalnızca cihazınızda şifrelenerek saklanır.</string>
     <string name="settings_select_provider_click">%1$s sağlayıcısını seç</string>
     <string name="settings_ai_key_label">API Anahtarı (%1$s)</string>
     <string name="settings_ai_key_saved">API anahtarı güvenli olarak kaydedildi.</string>
     <string name="settings_ai_key_cleared">API anahtarı cihazdan silindi.</string>
     <string name="settings_ai_key_empty_error">Lütfen geçerli bir API anahtarı girin.</string>
-    <string name="settings_ai_test_connection">Bağlantıyı Test Et</string>
-    <string name="settings_ai_test_click">Girilen API anahtarıyla bağlantıyı test et</string>
+    <string name="settings_ai_test_connection">Bağlantıyı Test Et ve Modelleri Getir</string>
+    <string name="settings_ai_test_click">Girilen API anahtarıyla bağlantıyı test et ve canlı model listesini getir</string>
     <string name="settings_ai_clear_key">Anahtarı Temizle</string>
     <string name="settings_ai_clear_click">Kayıtlı API anahtarını cihazdan sil</string>
+    <string name="settings_ai_active_model">Aktif Model: %1$s</string>
+    <string name="settings_ai_models_heading">Kullanılabilir Modeller</string>
+    <string name="settings_ai_select_model_click">%1$s modelini seç</string>
+    <string name="settings_ai_custom_model_label">Özel Model Adı (İsteğe Bağlı)</string>
+    <string name="settings_ai_apply_model">Modeli Uygula</string>
+    <string name="settings_ai_apply_model_click">Elle girilen özel model adını etkinleştir</string>
+    <string name="settings_ai_custom_model_saved">Seçilen model kaydedildi: %1$s</string>
+    <string name="settings_ai_custom_model_empty">Lütfen geçerli bir model adı girin.</string>
 
     <string name="settings_section_account">9. Hesap, Yedekleme ve Bulut Eşitleme</string>
     <string name="settings_sync_now">Şimdi Eşitle</string>
@@ -388,11 +397,33 @@
     <string name="settings_backup_imported">Yedek başarıyla yüklendi: %1$d kitap geri getirildi.</string>
     <string name="settings_backup_error">Yedek işlemi başarısız oldu. Lütfen geçerli bir JSON yedek dosyası seçin.</string>
 
+    <!-- İçe Aktarma Özeti Raporu -->
+    <string name="pane_import_report">Kitap ayrıştırma özet raporu penceresi</string>
+    <string name="import_report_title">Ayrıştırma Raporu</string>
+    <string name="import_report_summary_line">%1$d sayfa tarandı • Yöntem: %2$s</string>
+    <string name="import_report_ocr_line">Çevrimdışı Türkçe OCR kullanılan sayfa: %1$d</string>
+    <string name="import_report_sections_heading">Bulunan Bölümler ve Soru Sayıları</string>
+    <string name="import_report_section_question_row">%1$s: %2$d soru</string>
+    <string name="import_report_section_study_row">%1$s: Konu anlatımı</string>
+    <string name="import_report_total_questions">Toplam soru: %1$d</string>
+    <string name="import_report_key_line">Cevap anahtarı: %1$s</string>
+    <string name="import_report_key_full">Tümü eşleşti (%1$d soru)</string>
+    <string name="import_report_key_partial">Kısmen bulundu (%1$d / %2$d soru)</string>
+    <string name="import_report_key_missing">Bulunamadı (test çözülür, sonradan eklenebilir)</string>
+    <string name="import_report_key_not_applicable">Yalnızca konu anlatımı</string>
+    <string name="import_report_open_book">Kitabı Aç</string>
+    <string name="import_report_open_book_click">Ayrıştırılan kitabı hemen aç</string>
+    <string name="import_method_local">Cihaz İçi Motor</string>
+    <string name="import_method_local_with_ocr">Cihaz İçi Motor + Çevrimdışı OCR (%1$d sayfa)</string>
+
     <!-- Hedef Sınav İsimleri -->
     <string name="exam_ekpss">EKPSS</string>
     <string name="exam_yks">YKS (TYT/AYT)</string>
     <string name="exam_lgs">LGS</string>
     <string name="exam_kpss">KPSS</string>
+    <string name="exam_ales">ALES</string>
+    <string name="exam_dgs">DGS</string>
+    <string name="exam_yds">YDS / YÖKDİL</string>
     <string name="exam_other">Diğer</string>
 
     <!-- Bildirimler -->

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
@@ -88,7 +90,8 @@ fun LibraryRoute(
         onDeleteBook = viewModel::deleteBook,
         onApplyAnswerKey = viewModel::applyAnswerKeyToBook,
         onCreateWrongMix = { bookId -> viewModel.createWrongMixAttempt(bookId, onStartAttempt) },
-        onOpenFavorites = { viewModel.createFavoritesAttempt(onStartAttempt) }
+        onOpenFavorites = { viewModel.createFavoritesAttempt(onStartAttempt) },
+        onDismissImportReport = viewModel::dismissImportReport
     )
 }
 
@@ -102,7 +105,8 @@ fun LibraryScreenContent(
     onDeleteBook: (String) -> Unit,
     onApplyAnswerKey: (String, String) -> Boolean,
     onCreateWrongMix: (String?) -> Unit,
-    onOpenFavorites: () -> Unit
+    onOpenFavorites: () -> Unit,
+    onDismissImportReport: () -> Unit = {}
 ) {
     var bookToRenameId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameText by rememberSaveable { mutableStateOf("") }
@@ -382,4 +386,108 @@ fun LibraryScreenContent(
             onSaveRawKey = { raw -> onApplyAnswerKey(book.id, raw) }
         )
     }
+
+    state.importReport?.let { report ->
+        ImportReportDialog(
+            report = report,
+            onOpenBook = {
+                onDismissImportReport()
+                onOpenBook(report.bookId)
+            },
+            onDismiss = onDismissImportReport
+        )
+    }
+}
+
+@Composable
+fun ImportReportDialog(
+    report: com.engelsizhazirlik.app.domain.model.ImportSummaryReport,
+    onOpenBook: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dialogPaneTitle = stringResource(R.string.pane_import_report)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.semantics { paneTitle = dialogPaneTitle },
+        title = {
+            Text(
+                text = stringResource(R.string.import_report_title),
+                modifier = Modifier.semantics { heading() }
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = report.bookTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = stringResource(
+                        R.string.import_report_summary_line,
+                        report.totalPagesScanned,
+                        report.methodUsed
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (report.ocrPagesCount > 0) {
+                    Text(
+                        text = stringResource(R.string.import_report_ocr_line, report.ocrPagesCount),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (!report.warningMessage.isNullOrBlank()) {
+                    LiveAnnouncementBanner(
+                        message = report.warningMessage,
+                        isAssertive = true,
+                        isError = true
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.import_report_sections_heading),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .semantics { heading() }
+                )
+                report.sections.forEach { sec ->
+                    val rowText = if (sec.type == com.engelsizhazirlik.app.domain.model.SectionType.STUDY_NOTE.name) {
+                        stringResource(R.string.import_report_section_study_row, sec.title)
+                    } else {
+                        stringResource(R.string.import_report_section_question_row, sec.title, sec.questionCount)
+                    }
+                    Text(text = "• $rowText", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    text = stringResource(R.string.import_report_total_questions, report.totalQuestions),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = stringResource(R.string.import_report_key_line, report.answerKeyStatus),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        },
+        confirmButton = {
+            AccessibleButton(
+                onClick = onOpenBook,
+                onClickLabel = stringResource(R.string.import_report_open_book_click)
+            ) {
+                Text(stringResource(R.string.import_report_open_book))
+            }
+        },
+        dismissButton = {
+            AccessibleTextButton(
+                onClick = onDismiss,
+                onClickLabel = stringResource(R.string.close_click_label)
+            ) {
+                Text(stringResource(R.string.action_close))
+            }
+        }
+    )
 }
