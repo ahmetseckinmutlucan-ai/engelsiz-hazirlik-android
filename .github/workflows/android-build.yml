@@ -3,13 +3,21 @@ name: Android Build & Accessibility Tests
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Oluşturulacak GitHub Release etiketi (ör. v0.1.0-beta)'
+        required: false
+        default: ''
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Kaynak kodunu indir
@@ -41,3 +49,50 @@ jobs:
           name: engelsiz-hazirlik-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: GitHub Release oluştur ve APK ekle
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG}"
+          fi
+          BASE_VER="${TAG%%-*}"
+          APK_NAME="EngelsizHazirlik-${BASE_VER}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          SHA=$(sha256sum "${APK_NAME}" | awk '{print $1}')
+
+          cat <<EOF > release_notes.md
+          Görme engelli ve az gören öğrenciler için geliştirilen **Engelsiz Hazırlık** Android uygulamasının doğrudan telefona kurulabilir ilk beta (Debug) sürümüdür.
+
+          ### Öne Çıkan Özellikler
+          - %100 Türkçe TalkBack, Jieshuo, Braille ekran ve harici klavye uyumluluğu
+          - PDF (çift sütun + çevrimdışı Türkçe OCR), DOCX, EPUB ve TXT kitap içe aktarma
+          - Türkçe matematik seslendirme motoru ve sınav metni normalleştirici
+          - Kurulum gerektirmeden hemen denenebilen 5 soruluk dahili örnek tanıtım testi
+
+          ### Doğrudan Kurulum
+          Aşağıdaki **${APK_NAME}** dosyasına dokunarak indirin ve Android telefonunuza kurun.
+
+          **SHA-256:** \`${SHA}\`
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_NAME}" --clobber
+          elif [[ "${TAG}" == *"-"* ]]; then
+            gh release create "${TAG}" "${APK_NAME}" \
+              --target "${GITHUB_SHA}" \
+              --prerelease \
+              --title "Engelsiz Hazırlık ${TAG}" \
+              --notes-file release_notes.md
+          else
+            gh release create "${TAG}" "${APK_NAME}" \
+              --target "${GITHUB_SHA}" \
+              --title "Engelsiz Hazırlık ${TAG}" \
+              --notes-file release_notes.md
+          fi
