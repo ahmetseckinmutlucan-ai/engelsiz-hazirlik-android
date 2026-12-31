@@ -1,0 +1,43 @@
+package com.engelsizhazirlik.app.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Standart Açık / Koyu (WCAG AA >= 4.5:1 metin, >= 3:1 UI)
+val BrandBlue = Color(0xFF0B3C5D)
+val BrandBlueLight = Color(0xFF1D628C)
+val BrandGold = Color(0xFFFFD400)
+val BrandAmber = Color(0xFFC47F00)
+val SafeGreen = Color(0xFF0F6B36)
+val SafeGreenLight = Color(0xFF66E299)
+val AlertRed = Color(0xFFB00020)
+val AlertRedLight = Color(0xFFFF8A80)
+
+// Yüksek Kontrast Açık (AAA >= 7:1)
+val HcLightBg = Color(0xFFFFFFFF)
+val HcLightSurface = Color(0xFFF3F6F9)
+val HcLightOnBg = Color(0xFF000000)
+val HcLightPrimary = Color(0xFF002B5C)
+val HcLightOnPrimary = Color(0xFFFFFFFF)
+val HcLightSecondary = Color(0xFF004D25)
+val HcLightOnSecondary = Color(0xFFFFFFFF)
+val HcLightOutline = Color(0xFF111111)
+val HcLightError = Color(0xFF8C0000)
+
+// Yüksek Kontrast Koyu (AAA >= 7:1)
+val HcDarkBg = Color(0xFF000000)
+val HcDarkSurface = Color(0xFF121212)
+val HcDarkOnBg = Color(0xFFFFFFFF)
+val HcDarkPrimary = Color(0xFF80D8FF)
+val HcDarkOnPrimary = Color(0xFF000000)
+val HcDarkSecondary = Color(0xFFA5F3BC)
+val HcDarkOnSecondary = Color(0xFF000000)
+val HcDarkOutline = Color(0xFFE0E0E0)
+val HcDarkError = Color(0xFFFF9E9E)
+
+// Yüksek Kontrast Sarı-Siyah (AAA >= 15:1)
+val YellowBlackBg = Color(0xFF000000)
+val YellowBlackSurface = Color(0xFF141400)
+val YellowBlackFg = Color(0xFFFFE600)
+val YellowBlackOnPrimary = Color(0xFF000000)
+val YellowBlackSecondary = Color(0xFFFFFFFF)
+val YellowBlackError = Color(0xFFFFB4AB)

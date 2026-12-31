@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="PluralsCandidate,Typos">
+    <string name="app_name">Engelsiz Hazırlık</string>
+
+    <!-- Genel -->
+    <string name="action_back">Geri</string>
+    <string name="action_close">Kapat</string>
+    <string name="action_cancel">İptal</string>
+    <string name="action_save">Kaydet</string>
+    <string name="action_delete">Sil</string>
+    <string name="action_confirm">Onayla</string>
+    <string name="action_edit_title">Adını Düzenle</string>
+    <string name="action_reset_test">Testi Sıfırla</string>
+    <string name="action_create_wrong_mix">Yanlışlardan Karma Test Oluştur</string>
+    <string name="action_add_answer_key">Cevap Anahtarı Ekle</string>
+    <string name="action_voice_dictate">Sesle Dikte Et</string>
+    <string name="action_voice_dictate_label">Sesli dikteyi başlat</string>
+    <string name="voice_dictate_prompt">Konuşarak yazdırın</string>
+    <string name="voice_dictate_unavailable">Bu cihazda sesli dikte hizmeti bulunamadı.</string>
+    <string name="switch_state_on">Açık</string>
+    <string name="switch_state_off">Kapalı</string>
+    <string name="state_selected">Seçili</string>
+    <string name="state_not_selected">Seçili değil</string>
+    <string name="switch_toggle_label">%1$s anahtarını değiştir</string>
+    <string name="back_click_label">Önceki ekrana dön</string>
+    <string name="close_click_label">Pencereyi kapat</string>
+    <string name="cancel_click_label">İşlemi iptal et</string>
+    <string name="save_click_label">Değişiklikleri kaydet</string>
+    <string name="delete_click_label">Öğeyi sil</string>
+    <string name="guest_display_name">Yerel Misafir</string>
+    <string name="registered_user_display_name">Kayıtlı Kullanıcı</string>
+
+    <!-- Alt Gezinme -->
+    <string name="nav_library">Kitaplığım</string>
+    <string name="nav_stats">İstatistiklerim</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="nav_library_click">Kitaplığım sekmesini aç</string>
+    <string name="nav_stats_click">İstatistiklerim sekmesini aç</string>
+    <string name="nav_settings_click">Ayarlar sekmesini aç</string>
+
+    <!-- Ekran Başlıkları (paneTitle) -->
+    <string name="pane_onboarding">Hoş geldiniz ve giriş ekranı</string>
+    <string name="pane_library">Kitaplığım ekranı</string>
+    <string name="pane_book_detail">Kitap içeriği ekranı</string>
+    <string name="pane_study_reader">Konu anlatımı okuyucusu</string>
+    <string name="pane_quiz">Test çözme ekranı</string>
+    <string name="pane_result">Test sonucu ekranı</string>
+    <string name="pane_wrong_review">Yanlış soruları inceleme ekranı</string>
+    <string name="pane_stats">İstatistiklerim ve zayıf konular ekranı</string>
+    <string name="pane_settings">Ayarlar ekranı</string>
+    <string name="pane_question_map">Soruya git soru haritası penceresi</string>
+
+    <!-- İlk Açılış / Giriş Ekranı -->
+    <string name="onboarding_title">Engelsiz Hazırlık\'a Hoş Geldiniz</string>
+    <string name="onboarding_subtitle">EKPSS, YKS, LGS ve KPSS için ücretsiz, reklamsız ve tam erişilebilir sınav hazırlık yardımcınız.</string>
+    <string name="onboarding_cloud_info">Giriş yaparsanız kitaplarınız, kaldığınız yerler ve yanlış soru havuzunuz bulutta güvende kalır; başka bir cihaza geçtiğinizde kaldığınız yerden devam edebilirsiniz.</string>
+    <string name="onboarding_offline_ai_info">Cihaz içi PDF, Word, EPUB ve metin ayrıştırma motoru tamamen ücretsiz ve çevrimdışı çalışır. İsterseniz Ayarlar\'dan kendi yapay zeka API anahtarınızı ekleyerek karmaşık ve matematikli sorularda daha yüksek doğruluk, görsel betimleme ve adım adım çözüm açıklaması alabilirsiniz.</string>
+    <string name="auth_google_sign_in">Google ile Giriş Yap</string>
+    <string name="auth_apple_sign_in">Apple ile Giriş Yap</string>
+    <string name="auth_email_sign_in">E-posta ile Giriş Yap</string>
+    <string name="auth_guest_continue">Üye Olmadan Devam Et</string>
+    <string name="auth_google_click">Google hesabıyla giriş yap</string>
+    <string name="auth_apple_click">Apple hesabıyla giriş yap</string>
+    <string name="auth_email_click">E-posta ve şifreyle giriş penceresini aç</string>
+    <string name="auth_guest_click">Hesap açmadan yerel misafir modunda uygulamaya başla</string>
+    <string name="auth_email_dialog_title">E-posta ile Giriş / Kayıt</string>
+    <string name="auth_email_label">E-posta adresi</string>
+    <string name="auth_password_label">Şifre</string>
+    <string name="auth_submit_sign_in">Giriş Yap</string>
+    <string name="auth_submit_register">Hesap Oluştur</string>
+    <string name="auth_email_invalid">Lütfen geçerli bir e-posta adresi girin.</string>
+    <string name="auth_password_invalid">Şifre en az 6 karakter olmalıdır.</string>
+    <string name="auth_local_mode_notice">Bu sürümde bulut yapılandırma dosyası bulunmuyor. Tüm verileriniz cihazınızda güvenle saklanır; Ayarlar\'dan JSON yedek dosyası oluşturabilirsiniz.</string>
+    <string name="auth_signed_in_guest">Yerel misafir modunda kullanılıyor</string>
+    <string name="auth_signed_in_as">Giriş yapılan hesap: %1$s</string>
+    <string name="auth_sign_out">Çıkış Yap</string>
+    <string name="auth_sign_out_click">Oturumu kapat</string>
+    <string name="auth_delete_account">Hesabımı ve Bulut Verilerimi Kalıcı Olarak Sil</string>
+    <string name="auth_delete_account_click">Hesabı ve tüm bulut verilerini kalıcı olarak sil</string>
+    <string name="auth_delete_confirm_title">Hesap ve Veri Silme Onayı</string>
+    <string name="auth_delete_confirm_message">Bu işlem hesabınızı, bulut eşitleme kayıtlarınızı ve bu cihazdaki tüm kitaplarınızı kalıcı olarak silecektir. Devam etmek istiyor musunuz?</string>
+    <string name="auth_guest_started">Yerel misafir modunda devam ediliyor.</string>
+    <string name="auth_firebase_missing_email">Bu sürümde Firebase yapılandırma dosyası bulunmuyor. Üye Olmadan Devam Et seçeneğiyle tüm özellikleri yerel olarak kullanabilirsiniz.</string>
+    <string name="auth_firebase_missing_register">Bu sürümde Firebase yapılandırma dosyası bulunmuyor. Yerel misafir modunda JSON yedekle devam edebilirsiniz.</string>
+    <string name="auth_sign_in_success">Giriş başarılı.</string>
+    <string name="auth_sign_in_failed">Giriş yapılamadı. Lütfen e-posta ve şifrenizi kontrol edin.</string>
+    <string name="auth_register_success">Hesap oluşturuldu ve giriş yapıldı.</string>
+    <string name="auth_register_failed">Hesap oluşturulamadı. E-posta adresini ve internet bağlantınızı kontrol edin.</string>
+    <string name="auth_google_requires_config">Google ile giriş için Firebase yapılandırması gerekir. Şimdilik Üye Olmadan Devam Et seçeneğiyle tüm özellikleri kullanabilirsiniz.</string>
+    <string name="auth_google_token_notice">Google oturum belirteci yapılandırması tamamlanmadığında e-posta veya misafir modunu kullanabilirsiniz.</string>
+    <string name="auth_apple_requires_config">Apple ile giriş için Firebase yapılandırması gerekir. Şimdilik Üye Olmadan Devam Et seçeneğiyle tüm özellikleri kullanabilirsiniz.</string>
+    <string name="auth_apple_provider_notice">Apple ile giriş sağlayıcısı cihazınızda etkinleştirilmediğinde e-posta veya misafir modunu kullanabilirsiniz.</string>
+    <string name="auth_signed_out_guest">Oturum kapatıldı, yerel misafir moduna geçildi.</string>
+    <string name="auth_account_deleted_done">Hesabınız, bulut verileriniz ve cihazdaki tüm kayıtlar kalıcı olarak silindi.</string>
+    <string name="sync_firebase_missing">Bulut eşitleme için Firebase yapılandırması bulunmuyor. Yerel JSON Yedek Dışa Aktar ile verilerinizi taşıyabilirsiniz.</string>
+    <string name="sync_login_required">Bulut eşitleme için önce giriş yapmalısınız.</string>
+    <string name="sync_network_error">Eşitleme sırasında bağlantı hatası oluştu. Yerel verileriniz güvende.</string>
+    <string name="sync_cloud_delete_none">Yerel modda silinecek bulut verisi yok.</string>
+    <string name="sync_cloud_delete_done">Bulut verileri kalıcı olarak silindi.</string>
+    <string name="sync_cloud_delete_error">Bulut verileri temizlenirken hata oluştu.</string>
+
+    <!-- İçe Aktarma Hataları -->
+    <string name="import_error_empty_file">Seçilen dosya boş veya okunabilir metin içermiyor.</string>
+    <string name="import_error_encrypted_pdf">Bu PDF dosyası şifreli olduğu için açılamadı. Lütfen şifresiz bir kopyasını seçin.</string>
+    <string name="import_error_corrupt_file">Dosya bozuk veya okunamıyor. Lütfen geçerli bir belge seçin.</string>
+    <string name="import_error_unparsable">Belgede ayrıştırılabilir soru veya konu anlatımı bulunamadı.</string>
+    <string name="import_error_unexpected">Ayrıştırma sırasında beklenmeyen bir hata oluştu. Lütfen başka bir dosya deneyin.</string>
+    <string name="import_error_path_missing">Dosya yolu bulunamadı. Lütfen dosyayı yeniden seçin.</string>
+    <string name="import_default_book_title">Yeni Kitap</string>
+
+    <!-- Kitaplık -->
+    <string name="library_title">Kitaplığım</string>
+    <string name="library_add_book">Kitap Ekle</string>
+    <string name="library_add_book_click">PDF, Word, EPUB veya metin dosyası seçerek kitap ekle</string>
+    <string name="library_favorites_shortcut">Favori / Zor Sorularım (%1$d soru)</string>
+    <string name="library_favorites_click">Favori ve zor sorular testini aç</string>
+    <string name="library_wrong_pool_shortcut">Yanlışlarımdan Karma Test Oluştur (%1$d soru)</string>
+    <string name="library_wrong_pool_click">Tüm yanlış sorulardan karma test oluştur</string>
+    <string name="library_empty_title">Henüz kitap eklenmedi</string>
+    <string name="library_empty_desc">Yukarıdaki Kitap Ekle düğmesiyle PDF, DOCX, EPUB veya TXT test kitaplarınızı içe aktarabilirsiniz.</string>
+    <string name="library_book_summary_with_key">%1$s, %2$s, %3$d soru, cevap anahtarı var</string>
+    <string name="library_book_summary_no_key">%1$s, %2$s, %3$d soru, cevap anahtarı eksik</string>
+    <string name="library_book_meta_subtitle">%1$s • %2$d soru • %3$s</string>
+    <string name="library_book_open_click">%1$s kitabını aç</string>
+    <string name="library_sample_badge">Tanıtım Testi</string>
+    <string name="library_rename_dialog_title">Adını Düzenle</string>
+    <string name="library_rename_field_label">Yeni ad</string>
+    <string name="library_rename_error">Ad alanı boş bırakılamaz.</string>
+    <string name="library_delete_book_title">Kitabı Sil</string>
+    <string name="library_delete_book_message">%1$s adlı kitap, soruları ve çözüm geçmişi silinecek. Onaylıyor musunuz?</string>
+    <string name="library_import_started">Kitap içe aktarma arka planda başlatıldı.</string>
+    <string name="library_import_progress_label">%%%1$d tamamlandı, %2$d. sayfa işleniyor</string>
+    <string name="library_import_completed">%1$s başarıyla eklendi.</string>
+    <string name="library_import_failed">Kitap içe aktarılamadı: %1$s</string>
+    <string name="library_unsupported_format">Desteklenmeyen dosya türü. Lütfen PDF, DOCX, EPUB veya TXT dosyası seçin.</string>
+    <string name="library_file_copy_error">Dosya güvenli çalışma alanına kopyalanamadı. Lütfen dosyayı tekrar seçin.</string>
+    <string name="library_book_renamed">Kitap adı güncellendi.</string>
+    <string name="library_book_deleted">Kitap silindi.</string>
+    <string name="library_section_renamed">Başlık güncellendi.</string>
+    <string name="library_section_empty_questions">Bu bölümde henüz soru bulunmuyor.</string>
+    <string name="library_favorites_empty">Favori veya not alınmış soru henüz bulunmuyor.</string>
+    <string name="library_wrong_mix_title">Yanlışlardan Karma Test (%1$d Soru)</string>
+    <string name="library_favorites_mix_title">Favori / Zor Sorularım (%1$d Soru)</string>
+    <string name="library_backup_read_error">Yedek dosyası okunamadı veya açılamadı.</string>
+    <string name="library_more_actions">Diğer işlemler</string>
+
+    <!-- Kitap Türleri -->
+    <string name="book_type_question_bank">Soru Bankası</string>
+    <string name="book_type_practice_exam">Deneme Kitabı</string>
+    <string name="book_type_hybrid">Konu Anlatımlı + Testli</string>
+
+    <!-- Kitap İçeriği -->
+    <string name="book_detail_no_answer_key_warning">Bu test kitabında cevap anahtarı bulunmuyor. Testi yine de çözebilir, dilerseniz cevap anahtarını sonradan ekleyebilirsiniz.</string>
+    <string name="book_detail_study_notes_heading">Konu Anlatım Başlıkları</string>
+    <string name="book_detail_tests_heading">Testler</string>
+    <string name="book_detail_exams_heading">Denemeler</string>
+    <string name="book_detail_subjects_heading">Ders İçinde Hızlı Atlama</string>
+    <string name="book_detail_jump_subject_click">%1$s dersine atla</string>
+    <string name="book_detail_clear_subject_filter_click">%1$s filtresini kaldır</string>
+    <string name="book_detail_study_item_label">Konu anlatımı: %1$s</string>
+    <string name="book_detail_open_study_click">%1$s konu anlatımını aç</string>
+    <string name="book_detail_start_test_click">%1$s testini başlat</string>
+    <string name="book_detail_section_status_new">%1$s, %2$d soru, henüz başlanmadı</string>
+    <string name="book_detail_section_status_in_progress">%1$s, %2$d soru, devam ediyor, %3$d. soruda kalındı</string>
+    <string name="book_detail_section_status_completed">%1$s, tamamlandı, %2$d doğru, %3$d yanlış, %4$d boş, %5$s net</string>
+    <string name="book_detail_reset_done">Test ilerlemesi sıfırlandı.</string>
+    <string name="book_detail_wrong_empty">Bu kitapta henüz yanlış yapılan soru yok.</string>
+
+    <!-- Cevap Anahtarı Ekleme -->
+    <string name="answer_key_dialog_title">Cevap Anahtarı Ekle</string>
+    <string name="answer_key_dialog_desc">Örneğin 1A 2C 3D 4B şeklinde yazabilir, Sesle Dikte Et düğmesiyle &quot;bir A, iki C, üç D&quot; diyebilir veya metin dosyası seçebilirsiniz.</string>
+    <string name="answer_key_field_label">Cevap anahtarı metni</string>
+    <string name="answer_key_field_error">En az bir geçerli soru-şık eşleştirmesi girin (örnek: 1A 2C 3D).</string>
+    <string name="answer_key_pick_file">Dosyadan Yükle</string>
+    <string name="answer_key_pick_file_click">Cevap anahtarı metin dosyası seç</string>
+    <string name="answer_key_saved">%1$d soru için cevap anahtarı kaydedildi.</string>
+
+    <!-- Süre Seçimi Diyaloğu -->
+    <string name="timer_prompt_title">Süre Seçimi</string>
+    <string name="timer_prompt_question">Bu teste / denemeye ne kadar süre ayıralım?</string>
+    <string name="timer_preset_minutes">%1$d dakika</string>
+    <string name="timer_preset_click">%1$d dakika süreyle başlat</string>
+    <string name="timer_custom_label">Özel süre (dakika)</string>
+    <string name="timer_custom_error">Lütfen 1 ile 360 arasında geçerli bir dakika değeri girin.</string>
+    <string name="timer_start_without">Süresiz Başlat</string>
+    <string name="timer_start_with_custom">Özel Süreyle Başlat</string>
+
+    <!-- Konu Anlatımı Okuyucusu -->
+    <string name="study_listen_all">Baştan Sona Dinle</string>
+    <string name="study_pause">Duraklat</string>
+    <string name="study_resume">Devam Et</string>
+    <string name="study_stop">Durdur</string>
+    <string name="study_speed_label">Okuma hızı: %1$s</string>
+    <string name="study_speed_decrease">Okuma hızını azalt</string>
+    <string name="study_speed_increase">Okuma hızını artır</string>
+    <string name="study_tts_unavailable">Bu cihazda Türkçe sesli okuma motoru hazır değil.</string>
+    <string name="study_tts_auto_paused">Odak değiştiği için sesli okuma duraklatıldı.</string>
+    <string name="study_tts_error">Sesli okuma sırasında bir hata oluştu.</string>
+
+    <!-- Test Çözme Ekranı -->
+    <string name="quiz_progress">Soru %1$d / %2$d</string>
+    <string name="quiz_goto_map">Soruya Git</string>
+    <string name="quiz_goto_map_click">Soru haritasını aç ve istediğin soruya atla</string>
+    <string name="quiz_remaining_time">Kalan süre: %1$d dakika %2$d saniye</string>
+    <string name="quiz_remaining_time_zero">Süre doldu</string>
+    <string name="quiz_five_min_warning">Dikkat: 5 dakikanız kaldı.</string>
+    <string name="quiz_visual_warning">Dikkat: Bu soru görsel veya şekil içeriyor.</string>
+    <string name="quiz_describe_figure">Görseli Sesli Betimle</string>
+    <string name="quiz_describe_figure_click">Kırpılan şekli yapay zeka ile nesnel olarak betimle</string>
+    <string name="quiz_figure_preview_desc">Soruya ait kırpılmış şekil görseli</string>
+    <string name="quiz_figure_missing">Bu soruda kırpılmış görsel dosyası bulunamadı.</string>
+    <string name="quiz_figure_desc_failed">Görsel betimlemesi üretilemedi.</string>
+    <string name="quiz_read_shared_passage">Ortak Metni Oku</string>
+    <string name="quiz_read_shared_passage_click">Bu sorunun bağlı olduğu ortak parçayı aç</string>
+    <string name="quiz_shared_passage_title">Ortak Parça</string>
+    <string name="quiz_jump_to_stem">Soru Köküne Atla</string>
+    <string name="quiz_jump_to_stem_click">Uzun parçayı atlayıp doğrudan soru kökünü oku</string>
+    <string name="quiz_option_prefix">%1$s şıkkı: %2$s</string>
+    <string name="quiz_option_click">%1$s şıkkını seç</string>
+    <string name="quiz_option_selected_announcement">%1$s şıkkı seçildi.</string>
+    <string name="quiz_option_correct_state">Doğru cevap, seçili</string>
+    <string name="quiz_option_wrong_state">Yanlış cevap, seçili</string>
+    <string name="quiz_instant_correct">Doğru cevap verdiniz.</string>
+    <string name="quiz_instant_wrong">Yanlış. Doğru cevap %1$s şıkkı.</string>
+    <string name="quiz_prev">Önceki Soru</string>
+    <string name="quiz_next">Sonraki Soru</string>
+    <string name="quiz_finish">Testi Bitir</string>
+    <string name="quiz_flag">Sonra Bak</string>
+    <string name="quiz_flagged">Sonra Bak (İşaretli)</string>
+    <string name="quiz_flag_click">Bu soruyu sonra bakmak için işaretle</string>
+    <string name="quiz_unflag_click">Sonra bak işaretini kaldır</string>
+    <string name="quiz_flag_added_announcement">Soru sonra bakılmak üzere işaretlendi.</string>
+    <string name="quiz_flag_removed_announcement">Sonra bak işareti kaldırıldı.</string>
+    <string name="quiz_favorite">Favori</string>
+    <string name="quiz_favorite_add_click">Soruyu favori ve zor sorular havuzuna ekle</string>
+    <string name="quiz_favorite_remove_click">Soruyu favori havuzundan çıkar</string>
+    <string name="quiz_fav_added_announcement">Soru favorilere eklendi.</string>
+    <string name="quiz_fav_removed_announcement">Soru favorilerden çıkarıldı.</string>
+    <string name="quiz_note_button">Not Ekle</string>
+    <string name="quiz_note_click">Bu soru için yazılı veya sesli not ekle</string>
+    <string name="quiz_note_dialog_title">Soru Notu</string>
+    <string name="quiz_note_field_label">Kişisel notunuz</string>
+    <string name="quiz_note_saved">Not kaydedildi.</string>
+    <string name="quiz_blank_return_button">Boş Bıraktığım Sorulara Dön (%1$d soru)</string>
+    <string name="quiz_blank_return_click">Boş bırakılan ilk soruya dön</string>
+    <string name="quiz_exit_title">Testten Çıkmak İstiyor Musunuz?</string>
+    <string name="quiz_exit_message">Testten çıkmak istiyor musunuz? Cevaplarınız ve kalan süreniz kaydedildi.</string>
+    <string name="quiz_exit_confirm">Çık ve Kaydet</string>
+    <string name="quiz_exit_stay">Teste Devam Et</string>
+    <string name="quiz_no_key_notice">Bu testte cevap anahtarı olmadığı için doğru/yanlış değerlendirmesi yapılamıyor.</string>
+
+    <!-- Soru Haritası Satırları -->
+    <string name="map_item_blank">Soru %1$d, boş</string>
+    <string name="map_item_answered">Soru %1$d, %2$s işaretli</string>
+    <string name="map_item_flagged">Soru %1$d, sonra bak işaretli</string>
+    <string name="map_item_answered_flagged">Soru %1$d, %2$s işaretli, sonra bak işaretli</string>
+    <string name="map_item_click">%1$d. soruya git</string>
+
+    <!-- TalkBack Özel Eylemleri -->
+    <string name="custom_next_question">Sonraki Soru</string>
+    <string name="custom_prev_question">Önceki Soru</string>
+    <string name="custom_repeat_question">Soruyu Tekrar Oku</string>
+    <string name="custom_jump_stem">Soru Köküne Atla</string>
+    <string name="custom_read_shared">Ortak Metni Oku</string>
+    <string name="custom_goto_map">Soruya Git</string>
+    <string name="custom_toggle_flag">Sonra Bak İşaretle</string>
+    <string name="custom_read_time">Kalan Süreyi Oku</string>
+    <string name="custom_no_timer">Bu testte süre takibi kapalı.</string>
+
+    <!-- Sonuç ve Yanlış İnceleme -->
+    <string name="result_title">Test Sonucu</string>
+    <string name="result_correct_label">Doğru: %1$d</string>
+    <string name="result_wrong_label">Yanlış: %1$d</string>
+    <string name="result_blank_label">Boş: %1$d</string>
+    <string name="result_net_label">Net: %1$s</string>
+    <string name="result_rule_lgs">LGS kuralı uygulandı: 3 yanlış 1 doğruyu götürür.</string>
+    <string name="result_rule_standard">%1$s kuralı uygulandı: 4 yanlış 1 doğruyu götürür.</string>
+    <string name="result_no_answer_key_notice">Bu testte cevap anahtarı bulunmadığı için doğru, yanlış ve net değerlendirmesi yapılamadı. Kitap içeriğinden sonradan cevap anahtarı ekleyebilirsiniz.</string>
+    <string name="result_go_wrongs">Yanlışlarıma Git</string>
+    <string name="result_go_wrongs_click">Yanlış ve boş soruları tek tek incele</string>
+    <string name="result_retry_test">Testi Tekrar Çöz</string>
+    <string name="result_retry_click">Testi sıfırlayıp baştan başlat</string>
+    <string name="result_back_library">Kitaplığa Dön</string>
+    <string name="result_back_library_click">Kitaplığım ekranına dön</string>
+    <string name="result_no_wrongs">Tebrikler, bu testte yanlış veya boş sorunuz bulunmuyor.</string>
+    <string name="result_ai_explanation_ready">Sesli çözüm açıklaması hazır.</string>
+    <string name="wrong_review_progress">İnceleme %1$d / %2$d (Soru %3$d)</string>
+    <string name="wrong_review_user_answer">Sizin cevabınız: %1$s</string>
+    <string name="wrong_review_user_blank">Sizin cevabınız: Boş bırakıldı</string>
+    <string name="wrong_review_correct_answer">Doğru cevap: %1$s</string>
+    <string name="wrong_review_prev">Önceki Yanlış</string>
+    <string name="wrong_review_next">Sonraki Yanlış</string>
+    <string name="ai_explain_button">Bu Soruyu Bana Açıkla</string>
+    <string name="ai_explain_click">Bu soru için sesli dinlemeye uygun yapay zeka çözümü üret</string>
+    <string name="ai_explain_heading">Adım Adım Sesli Çözüm</string>
+    <string name="ai_loading">Yapay zeka yanıtı hazırlanıyor…</string>
+    <string name="ai_error_generic">Yapay zeka isteği tamamlanamadı. Yerel modda çalışmaya devam edebilirsiniz.</string>
+    <string name="ai_test_failed">Bağlantı testi başarısız oldu. Lütfen anahtarı ve bağlantınızı kontrol edin.</string>
+
+    <!-- İstatistikler -->
+    <string name="stats_title">İstatistiklerim</string>
+    <string name="stats_overview_heading">Genel Özet</string>
+    <string name="stats_total_attempts">Tamamlanan test: %1$d</string>
+    <string name="stats_total_correct">Toplam doğru: %1$d</string>
+    <string name="stats_total_wrong">Toplam yanlış: %1$d</string>
+    <string name="stats_total_blank">Toplam boş: %1$d</string>
+    <string name="stats_start_weakest">En Zayıf Konumdan Tekrar Testi Başlat</string>
+    <string name="stats_start_weakest_click">En düşük doğruluk oranına sahip konudan karma test başlat</string>
+    <string name="stats_start_favorites">Favori / Zor Sorularım Havuzundan Test Başlat</string>
+    <string name="stats_start_favorites_click">Favori ve not alınan sorulardan test oluştur</string>
+    <string name="stats_topics_heading">Konu Başarı Oranları</string>
+    <string name="stats_topic_row">%1$s, yüzde %2$d başarı, %3$d doğru, %4$d yanlış</string>
+    <string name="stats_weakest_test_title">Zayıf Konu Tekrarı: %1$s</string>
+    <string name="stats_empty">Henüz tamamlanan test bulunmuyor. İlk testinizi çözdüğünüzde konu analiziniz burada görünür.</string>
+
+    <!-- Ayarlar -->
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_section_exam">1. Hedef Sınavım</string>
+    <string name="settings_section_exam_desc">Net hesaplama kuralı (LGS için 3 yanlış, diğerleri için 4 yanlış) ve yapay zeka çözüm düzeyi buna göre ayarlanır.</string>
+    <string name="settings_select_exam_click">%1$s hedef sınavını seç</string>
+    <string name="settings_section_study_mode">2. Çalışma Modu</string>
+    <string name="settings_mode_exam">Sınav Modu</string>
+    <string name="settings_mode_exam_desc">Doğru ve yanlışlar yalnızca testi bitirdiğinizde gösterilir; gerçek sınav provası sağlar.</string>
+    <string name="settings_mode_instant">Anında Kontrol Modu</string>
+    <string name="settings_mode_instant_desc">Şıkkı işaretlediğiniz anda sesli onay veya uyarı verilir ve yanlışta doğru şık okunur.</string>
+
+    <string name="settings_section_advance">3. Şık Seçimi Sonrası Geçiş</string>
+    <string name="settings_advance_stay">Aynı Soruda Kal (Varsayılan)</string>
+    <string name="settings_advance_stay_desc">Şıkkı değiştirebilir ve kendiniz Sonraki Soru düğmesiyle ilerleyebilirsiniz.</string>
+    <string name="settings_advance_auto">Otomatik Sonraki Soruya Geç</string>
+    <string name="settings_advance_auto_desc">Şıkkı işaretledikten kısa süre sonra otomatik olarak bir sonraki soruya geçer.</string>
+    <string name="settings_enable_option_click">%1$s seçeneğini etkinleştir</string>
+
+    <string name="settings_section_timer">4. Süre Takibi</string>
+    <string name="settings_timer_toggle">Süre takibi</string>
+    <string name="settings_timer_desc">Açıldığında her test başlamadan önce süre sorulur ve son 5 dakikada gong sesi çalar. Sayaç soru okumasını bölmez.</string>
+
+    <string name="settings_section_appearance">5. Görünüm ve Az Gören Ayarları</string>
+    <string name="settings_theme_system">Sistem Varsayılanı</string>
+    <string name="settings_theme_hc_light">Yüksek Kontrast Açık</string>
+    <string name="settings_theme_hc_dark">Yüksek Kontrast Koyu</string>
+    <string name="settings_theme_yellow_black">Yüksek Kontrast Sarı-Siyah (AAA)</string>
+    <string name="settings_select_theme_click">%1$s temasını seç</string>
+    <string name="settings_font_scale_label">Punto Boyutu: %%%1$d (85–200)</string>
+    <string name="settings_font_decrease">Punto Küçült</string>
+    <string name="settings_font_increase">Punto Büyüt</string>
+    <string name="settings_font_reset" formatted="false">Varsayılan (%100)</string>
+
+    <string name="settings_section_audio">6. Ses Efektleri ve Titreşim</string>
+    <string name="settings_sound_cw">Doğru ve yanlış sesleri</string>
+    <string name="settings_sound_cw_desc">TalkBack ses odağını kesmeden hafif onay veya uyarı sesi çalar.</string>
+    <string name="settings_sound_gong">5 dakika kala gong sesi</string>
+    <string name="settings_sound_gong_desc">Süreli testlerde son 5 dakikaya girildiğinde uyarı gongu çalar.</string>
+    <string name="settings_sound_click">Şık seçim sesi</string>
+    <string name="settings_sound_click_desc">Bir şık işaretlendiğinde kısa dokunsal ses üretir.</string>
+    <string name="settings_haptic">Titreşim geri bildirimi</string>
+    <string name="settings_haptic_desc">Şık seçimi ve uyarı durumlarında hafif titreşim verir.</string>
+
+    <string name="settings_section_speech">7. Matematik ve Sınav Okuma Ayarları</string>
+    <string name="settings_math_concise">Sade Matematik Okuması</string>
+    <string name="settings_math_concise_desc">Kesirleri ve ifadeleri akıcı ve kısa biçimde okur (örnek: 2 bölü 3).</string>
+    <string name="settings_math_detailed">Detaylı Matematik Okuması</string>
+    <string name="settings_math_detailed_desc">Kesir ve mutlak değer başlangıç-bitiş sınırlarını açıkça okur.</string>
+    <string name="settings_negative_stem">Olumsuz soru kökü vurgusu</string>
+    <string name="settings_negative_stem_desc">Değildir, yanlıştır, söylenemez gibi köklerin başına &quot;Dikkat, olumsuz soru&quot; uyarısı ekler.</string>
+
+    <string name="settings_section_ai">8. Yapay Zeka (API Anahtarı) Ayarları</string>
+    <string name="settings_ai_info">Cihaz içi motor ücretsiz ve çevrimdışı çalışır. Kendi API anahtarınızı eklediğinizde karmaşık/matematikli kitaplarda doğruluk artışı, görsel betimleme ve adım adım sesli çözüm açıklaması kazanırsınız. Anahtarınız yalnızca cihazınızda şifrelenerek saklanır.</string>
+    <string name="settings_select_provider_click">%1$s sağlayıcısını seç</string>
+    <string name="settings_ai_key_label">API Anahtarı (%1$s)</string>
+    <string name="settings_ai_key_saved">API anahtarı güvenli olarak kaydedildi.</string>
+    <string name="settings_ai_key_cleared">API anahtarı cihazdan silindi.</string>
+    <string name="settings_ai_key_empty_error">Lütfen geçerli bir API anahtarı girin.</string>
+    <string name="settings_ai_test_connection">Bağlantıyı Test Et</string>
+    <string name="settings_ai_test_click">Girilen API anahtarıyla bağlantıyı test et</string>
+    <string name="settings_ai_clear_key">Anahtarı Temizle</string>
+    <string name="settings_ai_clear_click">Kayıtlı API anahtarını cihazdan sil</string>
+
+    <string name="settings_section_account">9. Hesap, Yedekleme ve Bulut Eşitleme</string>
+    <string name="settings_sync_now">Şimdi Eşitle</string>
+    <string name="settings_sync_click">Kitap ve ilerleme kayıtlarını bulutla eşitle</string>
+    <string name="settings_sync_done">Eşitleme tamamlandı.</string>
+    <string name="settings_export_backup">Yerel JSON Yedek Dışa Aktar</string>
+    <string name="settings_export_click">Kitapları, notları ve ilerlemeyi tek JSON dosyası olarak kaydet</string>
+    <string name="settings_import_backup">Yerel JSON Yedek İçe Aktar</string>
+    <string name="settings_import_click">JSON yedek dosyasından verileri geri yükle</string>
+    <string name="settings_backup_exported">Yedek dosyası başarıyla kaydedildi.</string>
+    <string name="settings_backup_imported">Yedek başarıyla yüklendi: %1$d kitap geri getirildi.</string>
+    <string name="settings_backup_error">Yedek işlemi başarısız oldu. Lütfen geçerli bir JSON yedek dosyası seçin.</string>
+
+    <!-- Hedef Sınav İsimleri -->
+    <string name="exam_ekpss">EKPSS</string>
+    <string name="exam_yks">YKS (TYT/AYT)</string>
+    <string name="exam_lgs">LGS</string>
+    <string name="exam_kpss">KPSS</string>
+    <string name="exam_other">Diğer</string>
+
+    <!-- Bildirimler -->
+    <string name="notification_channel_import">Kitap İçe Aktarma</string>
+    <string name="notification_channel_import_desc">Büyük kitapların arka planda ayrıştırılma ilerlemesini gösterir.</string>
+    <string name="notification_import_title">Kitap ayrıştırılıyor</string>
+    <string name="notification_import_text">%%%1$d tamamlandı, %2$d. sayfa işleniyor</string>
+</resources>
