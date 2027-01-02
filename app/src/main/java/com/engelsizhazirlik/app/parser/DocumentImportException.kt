@@ -33,6 +33,14 @@ class UnparsableContentException(
     msg: String = "Belgede ayrıştırılabilir soru veya konu anlatımı bulunamadı."
 ) : DocumentImportException(msg)
 
+class ZipSlipSecurityException(
+    msg: String = "Güvenlik uyarısı: ZIP arşivinde geçersiz dosya yolu tespit edildi."
+) : DocumentImportException(msg)
+
+class AudioApiKeyRequiredException(
+    msg: String = "Ses dosyalarından (MP3/ZIP) test çıkarmak için Ayarlar'dan Gemini veya OpenAI API anahtarı eklemeniz gerekir."
+) : DocumentImportException(msg)
+
 object TurkishErrorMapper {
     fun toTurkishMessage(context: Context, error: Throwable): String {
         return when (error) {
@@ -41,6 +49,8 @@ object TurkishErrorMapper {
             is CorruptDocumentException -> context.getString(R.string.import_error_corrupt_file)
             is UnsupportedFormatException -> context.getString(R.string.library_unsupported_format)
             is UnparsableContentException -> context.getString(R.string.import_error_unparsable)
+            is ZipSlipSecurityException -> context.getString(R.string.import_error_zip_slip)
+            is AudioApiKeyRequiredException -> context.getString(R.string.import_error_audio_key_required)
             is SecurityException -> context.getString(R.string.library_file_copy_error)
             else -> context.getString(R.string.import_error_unexpected)
         }

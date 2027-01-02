@@ -52,7 +52,8 @@ data class ImportSummaryReport(
     val sections: List<ImportSectionSummary>,
     val totalQuestions: Int,
     val answerKeyStatus: String,
-    val warningMessage: String? = null
+    val warningMessage: String? = null,
+    val totalAudioFilesListened: Int = 0
 )
 
 data class TopicStat(

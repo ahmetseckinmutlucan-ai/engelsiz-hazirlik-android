@@ -49,7 +49,8 @@ import javax.inject.Inject
 data class ImportProgressUi(
     val isRunning: Boolean = false,
     val percent: Int = 0,
-    val currentPage: Int = 0
+    val currentPage: Int = 0,
+    val customStatusText: String? = null
 )
 
 data class LibraryUiState(
@@ -456,7 +457,9 @@ class LibraryViewModel @Inject constructor(
                             _importProgress.value = ImportProgressUi(
                                 isRunning = true,
                                 percent = latest.progress.getInt(BookImportWorker.PROGRESS_PERCENT, 0),
-                                currentPage = latest.progress.getInt(BookImportWorker.PROGRESS_PAGE, 0)
+                                currentPage = latest.progress.getInt(BookImportWorker.PROGRESS_PAGE, 0),
+                                customStatusText = latest.progress.getString(BookImportWorker.PROGRESS_STATUS_TEXT)
+                                    ?.takeIf { it.isNotBlank() }
                             )
                         }
                         WorkInfo.State.SUCCEEDED -> {

@@ -95,6 +95,7 @@ fun BookDetailScreenContent(
     var renameError by rememberSaveable { mutableStateOf<String?>(null) }
     var sectionForAnswerKeyId by rememberSaveable { mutableStateOf<String?>(null) }
     var showBookAnswerKey by rememberSaveable { mutableStateOf(false) }
+    var showTranscriptPicker by rememberSaveable { mutableStateOf(false) }
 
     val pendingTimerSection = state.sections.firstOrNull { it.id == pendingTimerSectionId }
     val sectionToRename = state.sections.firstOrNull { it.id == sectionToRenameId }
@@ -138,6 +139,9 @@ fun BookDetailScreenContent(
     val examSections = remember(filteredSections) {
         filteredSections.filter { it.type == SectionType.EXAM.name }
     }
+    val audioTranscriptSections = remember(filteredSections) {
+        filteredSections.filter { isPlayableTestSection(it) && it.studyContentDisplay.isNotBlank() }
+    }
     val totalCount = studyNotes.size + testSections.size + examSections.size
 
     AccessibleScreenScaffold(
@@ -160,6 +164,24 @@ fun BookDetailScreenContent(
                         isAssertive = state.isError,
                         isError = state.isError
                     )
+                }
+            }
+
+            if (audioTranscriptSections.isNotEmpty()) {
+                item {
+                    AccessibleOutlinedButton(
+                        onClick = {
+                            if (audioTranscriptSections.size == 1) {
+                                onOpenStudyNote(audioTranscriptSections.first().id)
+                            } else {
+                                showTranscriptPicker = true
+                            }
+                        },
+                        onClickLabel = stringResource(R.string.book_detail_audio_transcripts_click),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.book_detail_audio_transcripts_button))
+                    }
                 }
             }
 
@@ -259,7 +281,10 @@ fun BookDetailScreenContent(
                                         },
                                         onReset = { onResetSection(section.id) },
                                         onAddAnswerKey = { sectionForAnswerKeyId = section.id },
-                                        onCreateWrongMix = onCreateWrongMix
+                                        onCreateWrongMix = onCreateWrongMix,
+                                        onReadTranscript = if (section.studyContentDisplay.isNotBlank()) {
+                                            { onOpenStudyNote(section.id) }
+                                        } else null
                                     )
                                 }
                             } else {
@@ -354,7 +379,10 @@ fun BookDetailScreenContent(
                             },
                             onReset = { onResetSection(section.id) },
                             onAddAnswerKey = { sectionForAnswerKeyId = section.id },
-                            onCreateWrongMix = onCreateWrongMix
+                            onCreateWrongMix = onCreateWrongMix,
+                            onReadTranscript = if (section.studyContentDisplay.isNotBlank()) {
+                                { onOpenStudyNote(section.id) }
+                            } else null
                         )
                     }
                 }
@@ -383,7 +411,10 @@ fun BookDetailScreenContent(
                             },
                             onReset = { onResetSection(section.id) },
                             onAddAnswerKey = { sectionForAnswerKeyId = section.id },
-                            onCreateWrongMix = onCreateWrongMix
+                            onCreateWrongMix = onCreateWrongMix,
+                            onReadTranscript = if (section.studyContentDisplay.isNotBlank()) {
+                                { onOpenStudyNote(section.id) }
+                            } else null
                         )
                     }
                 }
@@ -456,6 +487,45 @@ fun BookDetailScreenContent(
             onSaveRawKey = onApplyAnswerKeyToBook
         )
     }
+
+    if (showTranscriptPicker) {
+        val pickerPane = stringResource(R.string.pane_audio_transcript_picker)
+        AlertDialog(
+            onDismissRequest = { showTranscriptPicker = false },
+            modifier = Modifier.semantics { paneTitle = pickerPane },
+            title = {
+                Text(
+                    text = stringResource(R.string.action_read_audio_transcript),
+                    modifier = Modifier.semantics { heading() }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    audioTranscriptSections.forEach { sec ->
+                        AccessibleOutlinedButton(
+                            onClick = {
+                                showTranscriptPicker = false
+                                onOpenStudyNote(sec.id)
+                            },
+                            onClickLabel = stringResource(R.string.book_detail_read_transcript_click, sec.title),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(sec.title)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                AccessibleTextButton(
+                    onClick = { showTranscriptPicker = false },
+                    onClickLabel = stringResource(R.string.close_click_label)
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -470,7 +540,8 @@ private fun SectionAttemptCard(
     onRename: () -> Unit,
     onReset: () -> Unit,
     onAddAnswerKey: () -> Unit,
-    onCreateWrongMix: () -> Unit
+    onCreateWrongMix: () -> Unit,
+    onReadTranscript: (() -> Unit)? = null
 ) {
     val summaryText = when {
         attempt == null -> stringResource(
@@ -494,6 +565,17 @@ private fun SectionAttemptCard(
         )
     }
 
+    val readTranscriptLabel = stringResource(R.string.action_read_audio_transcript)
+    val secondaryActions = buildList {
+        if (onReadTranscript != null) {
+            add(CardActionItem(readTranscriptLabel, onReadTranscript))
+        }
+        add(CardActionItem(stringResource(R.string.action_edit_title), onRename))
+        add(CardActionItem(stringResource(R.string.action_reset_test), onReset))
+        add(CardActionItem(stringResource(R.string.action_add_answer_key), onAddAnswerKey))
+        add(CardActionItem(stringResource(R.string.action_create_wrong_mix), onCreateWrongMix))
+    }
+
     AccessibleCard(
         summaryDescription = summaryText,
         onClickLabel = stringResource(R.string.book_detail_start_test_click, section.title),
@@ -505,12 +587,7 @@ private fun SectionAttemptCard(
             }
         },
         modifier = Modifier.accessibleCollectionItem(rowIndex),
-        secondaryActions = listOf(
-            CardActionItem(stringResource(R.string.action_edit_title), onRename),
-            CardActionItem(stringResource(R.string.action_reset_test), onReset),
-            CardActionItem(stringResource(R.string.action_add_answer_key), onAddAnswerKey),
-            CardActionItem(stringResource(R.string.action_create_wrong_mix), onCreateWrongMix)
-        )
+        secondaryActions = secondaryActions
     ) {
         if (showSubjectBadge) {
             Text(

@@ -3,6 +3,7 @@ package com.engelsizhazirlik.app.data.remote.llm
 import com.engelsizhazirlik.app.domain.model.LlmProviderType
 import com.engelsizhazirlik.app.domain.model.TargetExam
 import kotlinx.serialization.Serializable
+import java.io.File
 
 @Serializable
 data class LlmModelInfo(
@@ -62,7 +63,8 @@ data class LlmChunkParseResult(
     val questions: List<LlmStructuredQuestion> = emptyList(),
     val studyNotes: List<LlmParsedStudyNote> = emptyList(),
     val answerKeys: Map<String, Map<Int, String>> = emptyMap(),
-    val globalAnswerKeys: Map<Int, String> = emptyMap()
+    val globalAnswerKeys: Map<Int, String> = emptyMap(),
+    val transcript: String? = null
 )
 
 data class LlmConnectionTestResult(
@@ -73,6 +75,13 @@ data class LlmConnectionTestResult(
 
 sealed class LlmError(val turkishMessage: String) : Exception(turkishMessage) {
     class MissingApiKey : LlmError("Bu özellik için Ayarlar ekranından bir yapay zeka API anahtarı girmelisiniz.")
+    class AudioUnsupportedByProvider(providerName: String? = null) : LlmError(
+        if (!providerName.isNullOrBlank()) {
+            "$providerName doğrudan ses transkripsiyonu desteklemiyor. Ses dosyalarından (MP3/ZIP) test çıkarmak için Ayarlar'dan Gemini veya OpenAI API anahtarı eklemeniz gerekir."
+        } else {
+            "Ses dosyalarından (MP3/ZIP) test çıkarmak için Ayarlar'dan Gemini veya OpenAI API anahtarı eklemeniz gerekir."
+        }
+    )
     class Unauthorized : LlmError("API anahtarı geçersiz veya yetkisiz (HTTP 401/403). Lütfen Ayarlar'dan kontrol edin.")
     class ModelNotFound(val model: String) : LlmError("Seçili model ($model) bulunamadı veya kullanımdan kaldırılmış (HTTP 404). Lütfen Ayarlar'dan canlı model listesini yenileyin.")
     class UnsupportedParameter(val detail: String) : LlmError("Yapay zeka sağlayıcısı gönderilen bir parametreyi kabul etmedi (HTTP 400): $detail")
@@ -92,6 +101,7 @@ sealed class LlmError(val turkishMessage: String) : Exception(turkishMessage) {
 
 interface LlmProvider {
     val providerType: LlmProviderType
+    val supportsAudioTranscription: Boolean get() = false
 
     suspend fun listAvailableModels(apiKey: String): Result<List<LlmModelInfo>>
 
@@ -115,6 +125,15 @@ interface LlmProvider {
         attachments: List<LlmMediaAttachment> = emptyList(),
         onModelResolved: (String) -> Unit = {}
     ): Result<LlmChunkParseResult>
+
+    suspend fun parseAudioChunk(
+        apiKey: String,
+        preferredModel: String? = null,
+        audioFile: File,
+        mimeType: String,
+        chunkPrompt: String,
+        onModelResolved: (String) -> Unit = {}
+    ): Result<LlmChunkParseResult> = Result.failure(LlmError.AudioUnsupportedByProvider(providerType.displayName))
 
     suspend fun describeFigureForBlindStudent(
         apiKey: String,

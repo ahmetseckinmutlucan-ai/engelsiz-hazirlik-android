@@ -27,7 +27,10 @@ class UriImportCopier @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
-    private val supportedExtensions = setOf("pdf", "docx", "epub", "txt", "json")
+    private val supportedExtensions = setOf(
+        "pdf", "docx", "epub", "txt", "json", "zip",
+        "mp3", "m4a", "wav", "ogg", "aac", "opus"
+    )
 
     suspend fun copyToPrivateStorage(uri: Uri): Result<CopiedImportFile> = withContext(Dispatchers.IO) {
         runCatching {
@@ -95,7 +98,30 @@ class UriImportCopier @Inject constructor(
             mimeType.contains("epub") -> "epub"
             mimeType.contains("json") -> "json"
             mimeType.contains("text/plain") -> "txt"
+            mimeType.contains("zip") -> "zip"
+            mimeType.contains("mpeg") || mimeType.contains("mp3") -> "mp3"
+            mimeType.contains("mp4") || mimeType.contains("m4a") -> "m4a"
+            mimeType.contains("wav") -> "wav"
+            mimeType.contains("opus") -> "opus"
+            mimeType.contains("ogg") -> "ogg"
+            mimeType.contains("aac") -> "aac"
+            mimeType.startsWith("audio/") -> "mp3"
             else -> fromName.ifEmpty { "unknown" }
+        }
+    }
+
+    companion object {
+        val AUDIO_EXTENSIONS: Set<String> = setOf("mp3", "m4a", "wav", "ogg", "aac", "opus")
+
+        fun isAudioExtension(ext: String): Boolean = ext.lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
+
+        fun mimeTypeForAudioExtension(ext: String): String = when (ext.lowercase(Locale.ROOT)) {
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "wav" -> "audio/wav"
+            "ogg", "opus" -> "audio/ogg"
+            "aac" -> "audio/aac"
+            else -> "audio/mpeg"
         }
     }
 }

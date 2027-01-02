@@ -81,7 +81,16 @@ fun LibraryRoute(
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     "application/epub+zip",
                     "text/plain",
-                    "application/json"
+                    "application/json",
+                    "application/zip",
+                    "application/x-zip-compressed",
+                    "audio/mpeg",
+                    "audio/mp4",
+                    "audio/wav",
+                    "audio/x-wav",
+                    "audio/ogg",
+                    "audio/aac",
+                    "audio/*"
                 )
             )
         },
@@ -144,11 +153,12 @@ fun LibraryScreenContent(
 
             if (state.importProgress.isRunning) {
                 item {
-                    val progressMsg = stringResource(
-                        R.string.library_import_progress_label,
-                        state.importProgress.percent,
-                        state.importProgress.currentPage
-                    )
+                    val progressMsg = state.importProgress.customStatusText?.takeIf { it.isNotBlank() }
+                        ?: stringResource(
+                            R.string.library_import_progress_label,
+                            state.importProgress.percent,
+                            state.importProgress.currentPage
+                        )
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -428,13 +438,31 @@ fun ImportReportDialog(
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    text = stringResource(
-                        R.string.import_report_summary_line,
-                        report.totalPagesScanned,
-                        report.methodUsed
-                    ),
+                    text = if (report.totalAudioFilesListened > 0) {
+                        stringResource(
+                            R.string.import_report_audio_summary_line,
+                            report.totalAudioFilesListened,
+                            report.methodUsed
+                        )
+                    } else {
+                        stringResource(
+                            R.string.import_report_summary_line,
+                            report.totalPagesScanned,
+                            report.methodUsed
+                        )
+                    },
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (report.totalAudioFilesListened > 0 && report.totalPagesScanned > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.import_report_summary_line,
+                            report.totalPagesScanned,
+                            report.methodUsed
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 if (report.ocrPagesCount > 0) {
                     Text(
                         text = stringResource(R.string.import_report_ocr_line, report.ocrPagesCount),

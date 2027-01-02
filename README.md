@@ -2,16 +2,17 @@
 
 **Engelsiz Hazırlık**; Türkiye'de EKPSS, YKS (TYT/AYT), LGS, KPSS ve benzeri sınavlara hazırlanan görme engelli ve az gören bireyler için geliştirilmiş, tamamen ücretsiz, reklamsız ve erişilebilirlik öncelikli (accessibility-first) bir Android 15 (API 35) uygulamasıdır.
 
-TalkBack, Jieshuo (Commentary Screen Reader), Braille ekranlar ve harici Bluetooth klavyelerle tam uyumlu çalışır. PDF, Word (`.docx`), EPUB (`.epub`) ve Türkçe düz metin (`.txt` — UTF-8 ve Windows-1254) kitaplarını cihaz içinde çevrimdışı olarak ayrıştırır.
+TalkBack, Jieshuo (Commentary Screen Reader), Braille ekranlar ve harici Bluetooth klavyelerle tam uyumlu çalışır. PDF, Word (`.docx`), EPUB (`.epub`), Türkçe düz metin (`.txt` — UTF-8 ve Windows-1254) kitaplarını cihaz içinde çevrimdışı olarak ayrıştırır; ayrıca sesli test kitaplarını (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.aac` ve sesli `.zip` arşivleri) dinleyip etkileşimli testlere dönüştürür.
 
 ---
 
 ## Temel Özellikler
 
 - **Ücretsiz ve Çevrimdışı Ayrıştırma:** Çift sütunlu PDF okuma sırası, taranmış sayfalar için gömülü Google ML Kit OCR, Word altı çizili sözcük (`<w:u/>`) ve OMML matematik desteği, EPUB `<sup>`/`<sub>`/`<u>` koruma ve Windows-1254 Türkçe kodlama tespiti.
+- **Sesli Test Kitapları & Güvenli ZIP Arşivleri (`v0.3.0-beta`):** `.mp3`, `.m4a`, `.wav`, `.ogg`, `.aac` ve içinde ses dosyaları bulunan `.zip` arşivleri Zip-Slip korumasıyla ve doğal sayısal sırayla (`1, 2, 10`) açılır; uzun kayıtlar bellek dostu 5–8 dakikalık parçalara bölünür; **Google Gemini** (`inlineData` + Files API) veya **OpenAI Whisper + ChatGPT** ile Türkçe transkript ve soru/şık/cevap anahtarı JSON'u üretilir. *"Adana/Bursa/Ceyhan/Denizli/Edirne"* fonetik şıkları ve sesli cevap anahtarları otomatik eşleştirilir; **"Ses Transkriptini Oku"** seçeneği sunulur.
 - **Türkçe Sınav Odaklı Seslendirme:** Matematiksel ifadeler için doğal Türkçe okuma (`x²` → "x kare", kesir sınırları), Romen rakamlı öncüllerin ("1. öncül, 2. öncül") dönüştürülmesi ve olumsuz soru kökü vurgusu.
 - **Erişilebilirlik Standartları:** WCAG 2.2 AA (Sarı-Siyah temada AAA), en az 48dp (şıklarda 56dp) dokunma hedefleri, tek odaklı ayar anahtarları, TalkBack özel eylemleri ve okuma sırasını bölmeyen sessiz geri sayım sayacı.
-- **İsteğe Bağlı Yapay Zeka (BYOK):** Ayarlar'dan kendi API anahtarınızı (ChatGPT, Gemini, Claude, Grok veya DeepSeek) cihazınızda şifrelenmiş olarak ekleyerek kırpılmış şekiller için sesli betimleme ve yanlış/boş sorular için adım adım sesli çözüm açıklaması alabilirsiniz.
+- **İsteğe Bağlı Yapay Zeka (BYOK):** Ayarlar'dan kendi API anahtarınızı (ChatGPT, Gemini, Claude, Grok veya DeepSeek) cihazınızda şifrelenmiş olarak ekleyerek canlı `/models` seçimi, kırpılmış şekiller için sesli betimleme ve yanlış/boş sorular için adım adım sesli çözüm açıklaması alabilirsiniz.
 
 ---
 

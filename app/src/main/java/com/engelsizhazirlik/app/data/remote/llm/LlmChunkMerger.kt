@@ -52,6 +52,7 @@ object LlmChunkMerger {
 
         val mergedSectionKeys = linkedMapOf<String, MutableMap<Int, Int>>()
         val mergedGlobalKeys = linkedMapOf<Int, Int>()
+        val transcriptBuffersBySectionId = linkedMapOf<String, StringBuilder>()
 
         // Seed answer keys from raw extracted pages first (reliable cross-check)
         val rawAnswerKeyBuffer = rawPages.joinToString("\n") { it.text }
@@ -60,6 +61,14 @@ object LlmChunkMerger {
             mergedSectionKeys.getOrPut(secKey) { linkedMapOf() }.putAll(answers)
         }
         mergedGlobalKeys.putAll(rawParsedKey.globalAnswers)
+
+        fun appendTranscript(sectionId: String, text: String) {
+            val clean = text.trim()
+            if (clean.isEmpty()) return
+            val sb = transcriptBuffersBySectionId.getOrPut(sectionId) { StringBuilder() }
+            if (sb.isNotEmpty()) sb.append("\n\n")
+            sb.append(clean)
+        }
 
         fun ensureUnit(unitTitle: String?, subject: String): String? {
             val clean = unitTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -167,9 +176,9 @@ object LlmChunkMerger {
             defaultUnit: String?,
             defaultTopic: String?,
             chunkPages: List<ExtractedDocumentPage>
-        ) {
+        ): String? {
             val stem = q.questionText.trim()
-            if (stem.isEmpty()) return
+            if (stem.isEmpty()) return null
 
             val subject = TurkishExamCatalog.canonicalizeSectionOrSubject(
                 q.subjectName ?: defaultSubject ?: "Genel"
@@ -230,15 +239,22 @@ object LlmChunkMerger {
                 )
             )
             lastNumberBySectionId[container.id] = q.number
+            return container.id
         }
 
         // Process each chunk in page order; fallback to Tier 1 parser for any failed/empty chunk
         chunkOutcomes.forEachIndexed { idx, outcome ->
             val chunkPages = chunkPageGroups.getOrElse(idx) { emptyList() }
             val chunkResult = outcome.getOrNull()
+            val touchedSectionIds = linkedSetOf<String>()
 
             if (chunkResult != null &&
-                (chunkResult.sections.isNotEmpty() || chunkResult.questions.isNotEmpty() || chunkResult.studyNotes.isNotEmpty())
+                (chunkResult.sections.isNotEmpty() ||
+                    chunkResult.questions.isNotEmpty() ||
+                    chunkResult.studyNotes.isNotEmpty() ||
+                    !chunkResult.transcript.isNullOrBlank() ||
+                    chunkResult.answerKeys.isNotEmpty() ||
+                    chunkResult.globalAnswerKeys.isNotEmpty())
             ) {
                 // Collect answer keys returned by LLM
                 chunkResult.answerKeys.forEach { (rawSec, map) ->
@@ -253,6 +269,21 @@ object LlmChunkMerger {
                 chunkResult.globalAnswerKeys.forEach { (num, letter) ->
                     letter.trim().uppercase(Locale.ROOT).firstOrNull()?.takeIf { it in 'A'..'E' }?.let {
                         mergedGlobalKeys.putIfAbsent(num, it - 'A')
+                    }
+                }
+
+                // Extract spoken answer keys from chunk transcript when present
+                val chunkTranscript = chunkResult.transcript?.trim().orEmpty()
+                val normalizedTranscript = if (chunkTranscript.isNotEmpty()) {
+                    com.engelsizhazirlik.app.parser.AudioTranscriptNormalizer.normalizeWithAnswerKeySplit(chunkTranscript)
+                } else null
+                if (normalizedTranscript != null && normalizedTranscript.extractedAnswerKeyText.isNotBlank()) {
+                    val parsedFromTranscript = AnswerKeyParser.parse(normalizedTranscript.extractedAnswerKeyText)
+                    parsedFromTranscript.byTestName.forEach { (secKey, answers) ->
+                        mergedSectionKeys.getOrPut(secKey) { linkedMapOf() }.putAll(answers)
+                    }
+                    parsedFromTranscript.globalAnswers.forEach { (num, idxAns) ->
+                        mergedGlobalKeys.putIfAbsent(num, idxAns)
                     }
                 }
 
@@ -277,7 +308,7 @@ object LlmChunkMerger {
                                 defaultUnit = note.unitTitle,
                                 defaultTopic = note.topicTitle,
                                 chunkPages = chunkPages
-                            )
+                            )?.let { touchedSectionIds.add(it) }
                         }
                     } else {
                         val subject = TurkishExamCatalog.canonicalizeSectionOrSubject(note.subjectName ?: "Genel")
@@ -316,7 +347,7 @@ object LlmChunkMerger {
                             defaultUnit = sec.unitTitle,
                             defaultTopic = sec.topicTitle,
                             chunkPages = chunkPages
-                        )
+                        )?.let { touchedSectionIds.add(it) }
                     }
                 }
 
@@ -330,7 +361,40 @@ object LlmChunkMerger {
                         defaultUnit = q.unitTitle,
                         defaultTopic = q.topicTitle,
                         chunkPages = chunkPages
+                    )?.let { touchedSectionIds.add(it) }
+                }
+
+                // Rescue questions locally if model returned raw transcript only
+                if (touchedSectionIds.isEmpty() && normalizedTranscript != null && normalizedTranscript.structuredText.isNotBlank()) {
+                    val localFromTranscript = BookStructureParser.parse(
+                        title = title,
+                        sourceFormat = sourceFormat,
+                        pages = listOf(ExtractedDocumentPage(idx + 1, normalizedTranscript.structuredText)),
+                        mathStyle = mathStyle,
+                        highlightNegativeStem = highlightNegativeStem
                     )
+                    val localSecMap = localFromTranscript.sections.associateBy { it.id }
+                    localFromTranscript.questions.forEach { q ->
+                        val localSec = localSecMap[q.sectionId]
+                        val container = resolveContainer(
+                            rawTitle = localSec?.title,
+                            rawSubject = localSec?.subjectName,
+                            rawType = localSec?.type,
+                            unitId = null,
+                            topicId = null,
+                            questionNumber = q.questionNumber
+                        )
+                        questions.add(q.copy(bookId = bookId, sectionId = container.id))
+                        lastNumberBySectionId[container.id] = q.questionNumber
+                        touchedSectionIds.add(container.id)
+                    }
+                }
+
+                // Attach audio transcript to the touched TEST/EXAM section(s) for "Ses Transkriptini Oku"
+                if (chunkTranscript.isNotEmpty() && touchedSectionIds.isNotEmpty()) {
+                    touchedSectionIds.forEach { secId ->
+                        appendTranscript(secId, chunkTranscript)
+                    }
                 }
             } else if (chunkPages.isNotEmpty()) {
                 // Local fallback strictly for this failed chunk
@@ -400,9 +464,26 @@ object LlmChunkMerger {
             qs.any { it.correctOptionIndex != null }
         }
         val finalizedSections = sections.map { sec ->
+            val transcriptText = transcriptBuffersBySectionId[sec.id]?.toString()?.trim().orEmpty()
+            val updatedDisplay = if (transcriptText.isNotEmpty() && sec.studyContentDisplay.isBlank()) {
+                transcriptText
+            } else {
+                sec.studyContentDisplay
+            }
+            val updatedSpoken = if (transcriptText.isNotEmpty() && sec.studyContentSpoken.isBlank()) {
+                TurkishExamTextNormalizer.normalizeQuestion(
+                    rawText = transcriptText,
+                    mathStyle = mathStyle,
+                    highlightNegativeStem = false
+                ).spokenText
+            } else {
+                sec.studyContentSpoken
+            }
             sec.copy(
                 questionCount = countBySec[sec.id] ?: sec.questionCount,
-                hasAnswerKey = keyBySec[sec.id] ?: false
+                hasAnswerKey = keyBySec[sec.id] ?: false,
+                studyContentDisplay = updatedDisplay,
+                studyContentSpoken = updatedSpoken
             )
         }.filter { sec ->
             when (sec.type) {

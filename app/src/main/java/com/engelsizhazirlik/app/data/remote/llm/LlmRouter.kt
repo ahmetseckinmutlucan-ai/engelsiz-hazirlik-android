@@ -262,6 +262,213 @@ class LlmRouter @Inject constructor(
         }
     }
 
+    data class AudioTrackImportInput(
+        val file: File,
+        val displayFileName: String,
+        val extension: String,
+        val sectionHint: String? = null,
+        val subjectHint: String? = null,
+        val isAnswerKeyFile: Boolean = false
+    )
+
+    suspend fun parseAudioTracksInChunks(
+        title: String,
+        sourceFormat: String,
+        tracks: List<AudioTrackImportInput>,
+        companionPages: List<ExtractedDocumentPage> = emptyList(),
+        companionAnswerKeyText: String = "",
+        mathStyle: MathSpeechStyle,
+        highlightNegativeStem: Boolean,
+        tempWorkDir: File,
+        onProgress: suspend (trackIndexOneBased: Int, totalTracks: Int, trackFileName: String, percent: Int) -> Unit = { _, _, _, _ -> }
+    ): Result<LlmBookParseOutcome> {
+        if (tracks.isEmpty()) {
+            return Result.failure(LlmError.InvalidSchema())
+        }
+        val settings = preferencesRepository.getSettingsOnce()
+        val selected = settings.selectedLlmProvider
+        val key = apiKeyStore.getApiKey(selected)
+        val provider = providers[selected]
+        if (key.isBlank() || provider == null) {
+            return Result.failure(LlmError.AudioUnsupportedByProvider(null))
+        }
+        if (!provider.supportsAudioTranscription) {
+            return Result.failure(LlmError.AudioUnsupportedByProvider(selected.displayName))
+        }
+
+        var activeModel = settings.effectiveModelFor(selected)
+        val chunkOutcomes = mutableListOf<Result<LlmChunkParseResult>>()
+        val chunkPageGroups = mutableListOf<List<ExtractedDocumentPage>>()
+        val failures = mutableListOf<String>()
+        val extraAnswerKeyTexts = mutableListOf<String>()
+        if (companionAnswerKeyText.isNotBlank()) {
+            extraAnswerKeyTexts.add(companionAnswerKeyText)
+        }
+        var succeededChunks = 0
+        var totalChunksProcessed = 0
+
+        for ((trackIdx, track) in tracks.withIndex()) {
+            val pct = (((trackIdx) * 85) / tracks.size.coerceAtLeast(1)).coerceIn(5, 85)
+            onProgress(trackIdx + 1, tracks.size, track.displayFileName, pct)
+
+            val trackChunkDir = File(tempWorkDir, "track_${trackIdx}_${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val trackResults = com.engelsizhazirlik.app.parser.AudioChunker.processChunksSequentially(
+                    audioFile = track.file,
+                    extension = track.extension,
+                    workDir = trackChunkDir
+                ) { slice ->
+                    totalChunksProcessed++
+                    val fileStatKey = "${track.displayFileName}:${track.file.length()}:${slice.chunkIndex}/${slice.totalChunks}"
+                    val cacheHash = sha256("audio_v1:${selected.name}:$activeModel:$fileStatKey:${track.sectionHint.orEmpty()}:${track.isAnswerKeyFile}")
+                    val cacheFile = File(cacheDir, "$cacheHash.json")
+
+                    val cached = if (cacheFile.exists()) {
+                        runCatching { json.decodeFromString<LlmChunkParseResult>(cacheFile.readText()) }.getOrNull()
+                    } else null
+
+                    val res: Result<LlmChunkParseResult> = if (cached != null) {
+                        Result.success(cached)
+                    } else {
+                        val prompt = buildString {
+                            appendLine("Sesli Kitap Adı: $title")
+                            appendLine("Ses Dosyası: ${track.displayFileName} (Parça ${slice.chunkIndex + 1} / ${slice.totalChunks})")
+                            track.subjectHint?.let { appendLine("Ders İpucu (klasör/dosya adından): $it") }
+                            track.sectionHint?.let { appendLine("Bölüm/Test İpucu: $it") }
+                            if (track.isAnswerKeyFile) {
+                                appendLine("DİKKAT: Bu dosya bir CEVAP ANAHTARI ses kaydıdır. Okunan tüm cevap anahtarlarını 'answerKeys' veya 'globalAnswerKeys' içine ve tam metni 'transcript' alanına eksiksiz çıkar.")
+                            } else {
+                                appendLine("Ses kaydındaki tüm soruları, şıkları (Adana/Bursa/Ceyhan/Denizli/Edirne -> A/B/C/D/E), bölüm başlıklarını, varsa cevap anahtarını ve tam Türkçe transkripti çıkar.")
+                            }
+                        }
+                        provider.parseAudioChunk(
+                            apiKey = key,
+                            preferredModel = activeModel,
+                            audioFile = slice.file,
+                            mimeType = slice.mimeType,
+                            chunkPrompt = prompt,
+                            onModelResolved = { resolved -> activeModel = resolved }
+                        ).onSuccess { parsed ->
+                            runCatching { cacheFile.writeText(json.encodeToString(parsed)) }
+                        }
+                    }
+
+                    res.fold(
+                        onSuccess = { parsed ->
+                            succeededChunks++
+                            val enriched = enrichAudioChunkHints(parsed, track)
+                            if (track.isAnswerKeyFile && !enriched.transcript.isNullOrBlank()) {
+                                val normalizedKey = com.engelsizhazirlik.app.parser.AudioTranscriptNormalizer
+                                    .normalizeWithAnswerKeySplit(enriched.transcript)
+                                extraAnswerKeyTexts.add(
+                                    normalizedKey.extractedAnswerKeyText.ifBlank { enriched.transcript }
+                                )
+                            }
+                            Result.success(enriched)
+                        },
+                        onFailure = { err ->
+                            val reason = if (err is LlmError) err.turkishMessage else "Bilinmeyen hata."
+                            failures.add("${track.displayFileName} (Parça ${slice.chunkIndex + 1}): $reason")
+                            Result.failure(err)
+                        }
+                    )
+                }
+
+                trackResults.forEach { outcome ->
+                    chunkOutcomes.add(outcome)
+                    chunkPageGroups.add(emptyList())
+                }
+            } finally {
+                runCatching { trackChunkDir.deleteRecursively() }
+            }
+        }
+
+        if (activeModel != settings.effectiveModelFor(selected)) {
+            preferencesRepository.setSelectedModelForProvider(selected, activeModel)
+        }
+
+        if (succeededChunks == 0) {
+            val firstFailureMsg = failures.firstOrNull()
+                ?: LlmError.NetworkFailure().turkishMessage
+            return Result.failure(LlmError.NetworkFailure(detail = firstFailureMsg))
+        }
+
+        val combinedRawPages = buildList {
+            addAll(companionPages)
+            if (extraAnswerKeyTexts.isNotEmpty()) {
+                val keyBlock = "CEVAP ANAHTARI\n" + extraAnswerKeyTexts.joinToString("\n")
+                add(ExtractedDocumentPage(pageNumber = companionPages.size + 1, text = keyBlock))
+            }
+        }
+
+        val merged = LlmChunkMerger.merge(
+            title = title,
+            sourceFormat = sourceFormat,
+            rawPages = combinedRawPages,
+            chunkOutcomes = chunkOutcomes,
+            chunkPageGroups = chunkPageGroups,
+            mathStyle = mathStyle,
+            highlightNegativeStem = highlightNegativeStem
+        )
+
+        val methodLabel = when (selected) {
+            LlmProviderType.GEMINI -> "Google Gemini Ses ($activeModel)"
+            LlmProviderType.OPENAI -> "OpenAI Whisper + ChatGPT ($activeModel)"
+            else -> "${selected.displayName} Ses ($activeModel)"
+        }
+        val warningMessage = if (failures.isNotEmpty()) {
+            "${failures.size} ses parçası işlenemedi. İlk hata: ${failures.first()}"
+        } else {
+            null
+        }
+
+        return Result.success(
+            LlmBookParseOutcome(
+                parsedBook = merged,
+                methodUsedLabel = methodLabel,
+                warningTurkish = warningMessage,
+                usedLlmChunkCount = succeededChunks,
+                totalChunkCount = totalChunksProcessed
+            )
+        )
+    }
+
+    private fun enrichAudioChunkHints(
+        parsed: LlmChunkParseResult,
+        track: AudioTrackImportInput
+    ): LlmChunkParseResult {
+        if (track.isAnswerKeyFile) {
+            return parsed.copy(sections = emptyList(), questions = emptyList())
+        }
+        val enrichedSections = parsed.sections.map { sec ->
+            sec.copy(
+                title = sec.title.ifBlank { track.sectionHint ?: track.subjectHint ?: "Test 1" },
+                subjectName = sec.subjectName?.takeIf { it.isNotBlank() } ?: track.subjectHint
+            )
+        }
+        val enrichedQuestions = parsed.questions.map { q ->
+            q.copy(
+                sectionTitle = q.sectionTitle?.takeIf { it.isNotBlank() } ?: track.sectionHint,
+                subjectName = q.subjectName?.takeIf { it.isNotBlank() } ?: track.subjectHint
+            )
+        }
+        val enrichedTranscript = if (enrichedSections.isEmpty() && enrichedQuestions.isEmpty() && !parsed.transcript.isNullOrBlank()) {
+            val hintHeader = track.sectionHint ?: track.subjectHint
+            if (!hintHeader.isNullOrBlank() && !parsed.transcript.contains(hintHeader, ignoreCase = true)) {
+                "$hintHeader\n${parsed.transcript}"
+            } else {
+                parsed.transcript
+            }
+        } else {
+            parsed.transcript
+        }
+        return parsed.copy(
+            sections = enrichedSections,
+            questions = enrichedQuestions,
+            transcript = enrichedTranscript
+        )
+    }
+
     suspend fun describeFigure(
         figurePath: String,
         questionContext: String

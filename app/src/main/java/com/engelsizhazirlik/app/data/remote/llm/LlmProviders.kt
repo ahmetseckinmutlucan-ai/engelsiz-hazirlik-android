@@ -3,6 +3,7 @@ package com.engelsizhazirlik.app.data.remote.llm
 import android.util.Base64
 import com.engelsizhazirlik.app.domain.model.LlmProviderType
 import com.engelsizhazirlik.app.domain.model.TargetExam
+import com.engelsizhazirlik.app.parser.AudioTranscriptNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,9 +20,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -50,6 +54,20 @@ internal object BlindAccessibilityPrompts {
         8. Görsel/şekil/grafik/tablo içeren sorularda "hasVisualFigure": true yaz.
         Şema:
         {"sections":[{"title":"Genel Yetenek","type":"EXAM","subjectName":"Genel Yetenek","unitTitle":null,"topicTitle":null,"questions":[{"number":1,"questionText":"...","options":{"A":"...","B":"...","C":"...","D":"...","E":"..."},"correctOption":null,"sharedPassageText":null,"hasVisualFigure":false}]}],"studyNotes":[{"title":"Konu Özeti","subjectName":"Türkçe","unitTitle":null,"topicTitle":null,"content":"..."}],"answerKeys":{"Genel Yetenek":{"1":"A","2":"C"}},"globalAnswerKeys":{}}
+    """.trimIndent()
+
+    val AUDIO_CHUNK_PARSE_SYSTEM = """
+        Sen Türkiye'deki görme engelli öğrenciler için sesli test kitaplarını (EKPSS, YKS/TYT/AYT, LGS, KPSS, ALES, DGS, YDS) dinleyip hem temiz Türkçe transkript hem de yapısal soru JSON'u üreten uzmansın.
+        Kurallar:
+        1. Yalnızca geçerli JSON döndür; açıklama veya Markdown bloğu ekleme.
+        2. "transcript" alanına kaydın eksiksiz ve temiz Türkçe metin dökümünü yaz.
+        3. Sözel soru başlangıçlarını ("Birinci soru", "Soru iki", "1. soru") sayısal soru numarasına dönüştür.
+        4. Sözel/fonetik şıkları ("Adana, Bursa, Ceyhan, Denizli, Edirne", "A Adana", "A şıkkı") temiz A/B/C/D/E anahtarlarına dönüştür.
+        5. Dosya/klasör ipuçlarını ve kayıtta okunan gerçek ders/bölüm başlıklarını ("Genel Yetenek", "Genel Kültür", "Türkçe", "Matematik" vb.) koru; soru içeren bölümleri ASLA "studyNotes" içine koyma.
+        6. Kayıt sonunda veya ayrı bir Cevap_Anahtari dosyasında okunan cevap anahtarlarını ("bir Adana, iki Ceyhan") "answerKeys" veya "globalAnswerKeys" içine ekle.
+        7. Sözlü matematik ifadelerini ("x kare artı üç x bölü iki") temiz matematik gösterimine dönüştür (ör. "x² + 3x / 2").
+        Şema:
+        {"transcript":"...","sections":[{"title":"Genel Yetenek","type":"EXAM","subjectName":"Genel Yetenek","unitTitle":null,"topicTitle":null,"questions":[{"number":1,"questionText":"...","options":{"A":"...","B":"...","C":"...","D":"...","E":"..."},"correctOption":null,"sharedPassageText":null,"hasVisualFigure":false}]}],"studyNotes":[],"answerKeys":{"Genel Yetenek":{"1":"A","2":"C"}},"globalAnswerKeys":{}}
     """.trimIndent()
 
     const val FIGURE_SYSTEM = """
@@ -259,7 +277,7 @@ abstract class BaseHttpLlmProvider(
         return Result.failure(lastError)
     }
 
-    private fun looksLikeModelNotFound(lowerBody: String): Boolean {
+    protected fun looksLikeModelNotFound(lowerBody: String): Boolean {
         return lowerBody.contains("model_not_found") ||
             lowerBody.contains("not found") ||
             lowerBody.contains("does not exist") ||
@@ -690,7 +708,172 @@ class OpenAiLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProv
     modelsUrl = "https://api.openai.com/v1/models",
     client = client,
     json = json
-)
+) {
+    override val supportsAudioTranscription: Boolean = true
+
+    override suspend fun parseAudioChunk(
+        apiKey: String,
+        preferredModel: String?,
+        audioFile: File,
+        mimeType: String,
+        chunkPrompt: String,
+        onModelResolved: (String) -> Unit
+    ): Result<LlmChunkParseResult> {
+        if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
+        if (!audioFile.exists() || audioFile.length() == 0L) {
+            return Result.failure(LlmError.InvalidSchema())
+        }
+
+        val transcript = transcribeAudioWithWhisper(apiKey, audioFile, mimeType)
+            .getOrElse { return Result.failure(it) }
+            .trim()
+        if (transcript.isBlank()) {
+            return Result.failure(LlmError.InvalidSchema())
+        }
+
+        val normalizedText = AudioTranscriptNormalizer.normalizeTranscript(transcript)
+        val combinedPrompt = buildString {
+            appendLine(chunkPrompt)
+            appendLine("Türkçe Whisper ses transkripsiyonu (düzenlenmiş):")
+            appendLine(normalizedText)
+            if (normalizedText != transcript) {
+                appendLine("Ham ses transkripsiyonu:")
+                append(transcript)
+            }
+        }
+
+        val structuredOutcome = parseDocumentChunk(
+            apiKey = apiKey,
+            preferredModel = preferredModel,
+            chunkPrompt = combinedPrompt,
+            attachments = emptyList(),
+            onModelResolved = onModelResolved
+        )
+
+        return structuredOutcome.fold(
+            onSuccess = { parsed ->
+                Result.success(parsed.copy(transcript = parsed.transcript?.takeIf { it.isNotBlank() } ?: transcript))
+            },
+            onFailure = { err ->
+                // Preserve auth/offline errors; rescue raw transcript if JSON structuring fails
+                if (err is LlmError.Unauthorized || err is LlmError.MissingApiKey || err is LlmError.Offline) {
+                    Result.failure(err)
+                } else {
+                    Result.success(LlmChunkParseResult(transcript = transcript))
+                }
+            }
+        )
+    }
+
+    private suspend fun transcribeAudioWithWhisper(
+        apiKey: String,
+        audioFile: File,
+        mimeType: String
+    ): Result<String> {
+        val transcriptionModels = listOf("gpt-4o-mini-transcribe", "whisper-1")
+        var lastError: Throwable = LlmError.NetworkFailure()
+
+        for (modelName in transcriptionModels) {
+            repeat(3) { attempt ->
+                val rawOutcome = executeRawWithBackoff {
+                    val body = MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart(
+                            "file",
+                            audioFile.name.ifBlank { "audio.mp3" },
+                            audioFile.asRequestBody(mimeType.toMediaType())
+                        )
+                        .addFormDataPart("model", modelName)
+                        .addFormDataPart("language", "tr")
+                        .addFormDataPart("response_format", "json")
+                        .build()
+
+                    Request.Builder()
+                        .url("https://api.openai.com/v1/audio/transcriptions")
+                        .header("Authorization", "Bearer $apiKey")
+                        .post(body)
+                        .build()
+                }
+                val raw = rawOutcome.getOrElse { err ->
+                    lastError = err
+                    if (err is LlmError.Offline || err is LlmError.Unauthorized) {
+                        return Result.failure(err)
+                    }
+                    if (attempt < 2) delay(500L * (attempt + 1))
+                    return@repeat
+                }
+                when (raw.code) {
+                    in 200..299 -> {
+                        val text = runCatching {
+                            json.parseToJsonElement(raw.body).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                        }.getOrNull() ?: raw.body
+                        return if (text.isNotBlank()) Result.success(text) else Result.failure(LlmError.InvalidSchema())
+                    }
+                    401, 403 -> return Result.failure(LlmError.Unauthorized())
+                    400, 404 -> {
+                        lastError = LlmError.ModelNotFound(modelName)
+                        if (modelName != transcriptionModels.last()) {
+                            return transcribeWithModelFallback(apiKey, audioFile, mimeType, transcriptionModels.last())
+                        }
+                        return Result.failure(lastError)
+                    }
+                    else -> {
+                        lastError = LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body))
+                        if (attempt < 2) delay(500L * (attempt + 1))
+                    }
+                }
+            }
+        }
+        return Result.failure(lastError)
+    }
+
+    private suspend fun transcribeWithModelFallback(
+        apiKey: String,
+        audioFile: File,
+        mimeType: String,
+        fallbackModel: String
+    ): Result<String> {
+        var lastError: Throwable = LlmError.NetworkFailure()
+        repeat(2) { attempt ->
+            val rawOutcome = executeRawWithBackoff {
+                val body = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart(
+                        "file",
+                        audioFile.name.ifBlank { "audio.mp3" },
+                        audioFile.asRequestBody(mimeType.toMediaType())
+                    )
+                    .addFormDataPart("model", fallbackModel)
+                    .addFormDataPart("language", "tr")
+                    .addFormDataPart("response_format", "json")
+                    .build()
+                Request.Builder()
+                    .url("https://api.openai.com/v1/audio/transcriptions")
+                    .header("Authorization", "Bearer $apiKey")
+                    .post(body)
+                    .build()
+            }
+            val raw = rawOutcome.getOrElse { err ->
+                lastError = err
+                return Result.failure(err)
+            }
+            when (raw.code) {
+                in 200..299 -> {
+                    val text = runCatching {
+                        json.parseToJsonElement(raw.body).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                    }.getOrNull() ?: raw.body
+                    return if (text.isNotBlank()) Result.success(text) else Result.failure(LlmError.InvalidSchema())
+                }
+                401, 403 -> return Result.failure(LlmError.Unauthorized())
+                else -> {
+                    lastError = LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body))
+                    if (attempt < 1) delay(500L)
+                }
+            }
+        }
+        return Result.failure(lastError)
+    }
+}
 
 class GrokLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatibleProvider(
     providerType = LlmProviderType.GROK,
@@ -710,9 +893,11 @@ class DeepSeekLlmProvider(client: OkHttpClient, json: Json) : OpenAiCompatiblePr
 
 class GeminiLlmProvider(
     client: OkHttpClient,
-    json: Json
+    json: Json,
+    private val filesApiThresholdBytes: Long = 7L * 1024 * 1024
 ) : BaseHttpLlmProvider(client, json) {
     override val providerType: LlmProviderType = LlmProviderType.GEMINI
+    override val supportsAudioTranscription: Boolean = true
 
     override fun initialRequestParams(isChunkParsing: Boolean): AdaptiveRequestParams =
         AdaptiveRequestParams(
@@ -760,6 +945,312 @@ class GeminiLlmProvider(
             429, 503 -> Result.failure(LlmError.RateLimited())
             else -> Result.failure(LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body)))
         }
+    }
+
+    override suspend fun parseAudioChunk(
+        apiKey: String,
+        preferredModel: String?,
+        audioFile: File,
+        mimeType: String,
+        chunkPrompt: String,
+        onModelResolved: (String) -> Unit
+    ): Result<LlmChunkParseResult> {
+        if (apiKey.isBlank()) return Result.failure(LlmError.MissingApiKey())
+        if (!audioFile.exists() || audioFile.length() == 0L) {
+            return Result.failure(LlmError.InvalidSchema())
+        }
+
+        var useFilesApi = audioFile.length() > filesApiThresholdBytes
+        var currentModel = preferredModel
+        var lastFailure: Throwable = LlmError.InvalidSchema()
+
+        // At least 2 retries (3 total attempts per audio chunk)
+        repeat(3) { attempt ->
+            val genOutcome: Result<AdaptiveGenerationOutcome> = if (!useFilesApi) {
+                val audioBytes = runCatching { audioFile.readBytes() }
+                    .getOrElse { return Result.failure(LlmError.InvalidSchema()) }
+                val b64 = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+                val audioPart = buildJsonObject {
+                    put("inlineData", buildJsonObject {
+                        put("mimeType", mimeType)
+                        put("data", b64)
+                    })
+                }
+                executeGeminiAudioGeneration(
+                    apiKey = apiKey,
+                    preferredModel = currentModel,
+                    userPrompt = chunkPrompt,
+                    audioPart = audioPart,
+                    onModelResolved = { resolved ->
+                        currentModel = resolved
+                        onModelResolved(resolved)
+                    }
+                )
+            } else {
+                parseWithGeminiFilesApi(
+                    apiKey = apiKey,
+                    preferredModel = currentModel,
+                    audioFile = audioFile,
+                    mimeType = mimeType,
+                    userPrompt = chunkPrompt,
+                    onModelResolved = { resolved ->
+                        currentModel = resolved
+                        onModelResolved(resolved)
+                    }
+                )
+            }
+
+            genOutcome.fold(
+                onSuccess = { outcome ->
+                    val parsed = parseChunkJson(outcome.rawBody)
+                    if (parsed.isSuccess) return parsed
+                    val normalized = AudioTranscriptNormalizer.normalizeWithAnswerKeySplit(outcome.rawBody)
+                    if (normalized.structuredText.isNotBlank() &&
+                        (normalized.extractedAnswerKeyText.isNotBlank() || attempt == 2)
+                    ) {
+                        return Result.success(LlmChunkParseResult(transcript = outcome.rawBody.trim()))
+                    }
+                    lastFailure = parsed.exceptionOrNull() ?: LlmError.InvalidSchema()
+                },
+                onFailure = { err ->
+                    lastFailure = err
+                    if (err is LlmError.NetworkFailure && err.statusCode == 413 && !useFilesApi) {
+                        useFilesApi = true
+                        return@repeat
+                    }
+                    if (err is LlmError.Unauthorized || err is LlmError.MissingApiKey || err is LlmError.Offline) {
+                        return Result.failure(err)
+                    }
+                }
+            )
+            if (attempt < 2) {
+                delay(500L * (attempt + 1))
+            }
+        }
+        return Result.failure(lastFailure)
+    }
+
+    private suspend fun parseWithGeminiFilesApi(
+        apiKey: String,
+        preferredModel: String?,
+        audioFile: File,
+        mimeType: String,
+        userPrompt: String,
+        onModelResolved: (String) -> Unit
+    ): Result<AdaptiveGenerationOutcome> {
+        val uploaded = uploadFileToGeminiFilesApi(apiKey, audioFile, mimeType)
+            .getOrElse { return Result.failure(it) }
+        val (fileName, fileUri) = uploaded
+        return try {
+            awaitGeminiFileActive(apiKey, fileName).getOrElse { return Result.failure(it) }
+            val filePart = buildJsonObject {
+                put("fileData", buildJsonObject {
+                    put("mimeType", mimeType)
+                    put("fileUri", fileUri)
+                })
+            }
+            executeGeminiAudioGeneration(
+                apiKey = apiKey,
+                preferredModel = preferredModel,
+                userPrompt = userPrompt,
+                audioPart = filePart,
+                onModelResolved = onModelResolved
+            )
+        } finally {
+            deleteGeminiUploadedFile(apiKey, fileName)
+        }
+    }
+
+    private suspend fun uploadFileToGeminiFilesApi(
+        apiKey: String,
+        audioFile: File,
+        mimeType: String
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val numBytes = audioFile.length()
+        val displayName = audioFile.name.take(64).ifBlank { "audio_chunk" }
+        val initBody = buildJsonObject {
+            put("file", buildJsonObject {
+                put("display_name", displayName)
+            })
+        }.toString()
+
+        val uploadUrl: String = try {
+            val initRequest = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/upload/v1beta/files")
+                .header("x-goog-api-key", apiKey)
+                .header("X-Goog-Upload-Protocol", "resumable")
+                .header("X-Goog-Upload-Command", "start")
+                .header("X-Goog-Upload-Header-Content-Length", numBytes.toString())
+                .header("X-Goog-Upload-Header-Content-Type", mimeType)
+                .header("Content-Type", "application/json")
+                .post(initBody.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            client.newCall(initRequest).execute().use { resp ->
+                when (resp.code) {
+                    in 200..299 -> resp.header("x-goog-upload-url")
+                        ?: resp.header("X-Goog-Upload-URL")
+                        ?: return@withContext Result.failure(LlmError.InvalidSchema())
+                    401, 403 -> return@withContext Result.failure(LlmError.Unauthorized())
+                    429, 503 -> return@withContext Result.failure(LlmError.RateLimited())
+                    else -> return@withContext Result.failure(
+                        LlmError.NetworkFailure(resp.code, extractErrorMessage(resp.body?.string().orEmpty()))
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            return@withContext Result.failure(LlmError.Offline())
+        }
+
+        try {
+            val uploadRequest = Request.Builder()
+                .url(uploadUrl)
+                .header("Content-Length", numBytes.toString())
+                .header("X-Goog-Upload-Offset", "0")
+                .header("X-Goog-Upload-Command", "upload, finalize")
+                .post(audioFile.asRequestBody(mimeType.toMediaType()))
+                .build()
+            client.newCall(uploadRequest).execute().use { resp ->
+                val respBody = resp.body?.string().orEmpty()
+                when (resp.code) {
+                    in 200..299 -> {
+                        val root = runCatching { json.parseToJsonElement(respBody).jsonObject }
+                            .getOrElse { return@withContext Result.failure(LlmError.InvalidSchema()) }
+                        val fileObj = root["file"]?.jsonObject ?: root
+                        val name = fileObj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: return@withContext Result.failure(LlmError.InvalidSchema())
+                        val uri = fileObj["uri"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: return@withContext Result.failure(LlmError.InvalidSchema())
+                        Result.success(name to uri)
+                    }
+                    401, 403 -> Result.failure(LlmError.Unauthorized())
+                    429, 503 -> Result.failure(LlmError.RateLimited())
+                    else -> Result.failure(LlmError.NetworkFailure(resp.code, extractErrorMessage(respBody)))
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            Result.failure(LlmError.Offline())
+        }
+    }
+
+    private suspend fun awaitGeminiFileActive(apiKey: String, fileName: String): Result<Unit> {
+        val cleanName = fileName.trimStart('/')
+        repeat(12) {
+            val raw = executeRawWithBackoff {
+                Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/$cleanName?key=$apiKey")
+                    .get()
+                    .build()
+            }.getOrElse { return Result.failure(it) }
+            if (raw.code !in 200..299) {
+                return Result.success(Unit)
+            }
+            val state = runCatching {
+                val root = json.parseToJsonElement(raw.body).jsonObject
+                (root["state"] ?: root["file"]?.jsonObject?.get("state"))?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            when (state?.uppercase()) {
+                null, "ACTIVE" -> return Result.success(Unit)
+                "FAILED" -> return Result.failure(LlmError.NetworkFailure(detail = "Ses dosyası sunucuda işlenemedi."))
+                else -> delay(1000L)
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    private suspend fun deleteGeminiUploadedFile(apiKey: String, fileName: String) {
+        val cleanName = fileName.trimStart('/')
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/$cleanName?key=$apiKey")
+                    .delete()
+                    .build()
+                client.newCall(request).execute().close()
+            }
+        }
+    }
+
+    private suspend fun executeGeminiAudioGeneration(
+        apiKey: String,
+        preferredModel: String?,
+        userPrompt: String,
+        audioPart: JsonObject,
+        onModelResolved: (String) -> Unit
+    ): Result<AdaptiveGenerationOutcome> {
+        val initialModel = preferredModel?.trim()?.takeIf { it.isNotEmpty() } ?: providerType.defaultModel
+        val triedModels = linkedSetOf<String>()
+        val candidateQueue = ArrayDeque<String>()
+        candidateQueue.add(initialModel)
+        var discoveredFetched = false
+        var lastError: Throwable = LlmError.NetworkFailure()
+
+        while (candidateQueue.isNotEmpty() && triedModels.size < 4) {
+            val activeModel = candidateQueue.removeFirst()
+            if (!triedModels.add(activeModel)) continue
+
+            val payload = buildJsonObject {
+                put("systemInstruction", buildJsonObject {
+                    put("parts", buildJsonArray {
+                        add(buildJsonObject { put("text", BlindAccessibilityPrompts.AUDIO_CHUNK_PARSE_SYSTEM) })
+                    })
+                })
+                put("contents", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", userPrompt) })
+                            add(audioPart)
+                        })
+                    })
+                })
+                put("generationConfig", buildJsonObject {
+                    put("maxOutputTokens", 16384)
+                })
+            }
+
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/${activeModel.removePrefix("models/")}:generateContent?key=$apiKey"
+            val raw = executeRawWithBackoff {
+                Request.Builder()
+                    .url(url)
+                    .header("Content-Type", "application/json")
+                    .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+            }.getOrElse { return Result.failure(it) }
+
+            when (raw.code) {
+                in 200..299 -> {
+                    val extracted = runCatching { extractGeneratedText(raw.body) }
+                        .getOrElse { return Result.failure(LlmError.InvalidSchema()) }
+                    if (activeModel != initialModel) onModelResolved(activeModel)
+                    return Result.success(AdaptiveGenerationOutcome(extracted, activeModel))
+                }
+                401, 403 -> return Result.failure(LlmError.Unauthorized())
+                404 -> lastError = LlmError.ModelNotFound(activeModel)
+                400 -> {
+                    val detail = extractErrorMessage(raw.body)
+                    if (looksLikeModelNotFound("${raw.body} $detail".lowercase())) {
+                        lastError = LlmError.ModelNotFound(activeModel)
+                    } else {
+                        return Result.failure(LlmError.UnsupportedParameter(detail.ifBlank { "HTTP 400" }))
+                    }
+                }
+                else -> return Result.failure(LlmError.NetworkFailure(raw.code, extractErrorMessage(raw.body)))
+            }
+
+            if (!discoveredFetched) {
+                discoveredFetched = true
+                val liveModels = listAvailableModels(apiKey).getOrDefault(emptyList()).map { it.id }
+                (liveModels + providerType.fallbackModels).distinct()
+                    .filter { it !in triedModels && it !in candidateQueue }
+                    .forEach { candidateQueue.addLast(it) }
+            }
+        }
+        return Result.failure(lastError)
     }
 
     override fun buildGenerationRequest(

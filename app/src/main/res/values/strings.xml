@@ -106,18 +106,20 @@
     <string name="import_error_unparsable">Belgede ayrıştırılabilir soru veya konu anlatımı bulunamadı.</string>
     <string name="import_error_unexpected">Ayrıştırma sırasında beklenmeyen bir hata oluştu. Lütfen başka bir dosya deneyin.</string>
     <string name="import_error_path_missing">Dosya yolu bulunamadı. Lütfen dosyayı yeniden seçin.</string>
+    <string name="import_error_zip_slip">Güvenlik uyarısı: ZIP arşivinde geçersiz veya tehlikeli dosya yolu tespit edildi.</string>
+    <string name="import_error_audio_key_required">Ses dosyalarından (MP3/ZIP) test çıkarmak için Ayarlar\'dan Gemini veya OpenAI API anahtarı eklemeniz gerekir.</string>
     <string name="import_default_book_title">Yeni Kitap</string>
 
     <!-- Kitaplık -->
     <string name="library_title">Kitaplığım</string>
     <string name="library_add_book">Kitap Ekle</string>
-    <string name="library_add_book_click">PDF, Word, EPUB veya metin dosyası seçerek kitap ekle</string>
+    <string name="library_add_book_click">PDF, Word, EPUB, metin, ses dosyası veya ZIP arşivi seçerek kitap ekle</string>
     <string name="library_favorites_shortcut">Favori / Zor Sorularım (%1$d soru)</string>
     <string name="library_favorites_click">Favori ve zor sorular testini aç</string>
     <string name="library_wrong_pool_shortcut">Yanlışlarımdan Karma Test Oluştur (%1$d soru)</string>
     <string name="library_wrong_pool_click">Tüm yanlış sorulardan karma test oluştur</string>
     <string name="library_empty_title">Henüz kitap eklenmedi</string>
-    <string name="library_empty_desc">Yukarıdaki Kitap Ekle düğmesiyle PDF, DOCX, EPUB veya TXT test kitaplarınızı içe aktarabilirsiniz.</string>
+    <string name="library_empty_desc">Yukarıdaki Kitap Ekle düğmesiyle PDF, DOCX, EPUB, TXT, sesli test kitaplarınızı (MP3, M4A, WAV, OGG, AAC) veya sesli ZIP arşivlerinizi içe aktarabilirsiniz.</string>
     <string name="library_book_summary_with_key">%1$s, %2$s, %3$d soru, cevap anahtarı var</string>
     <string name="library_book_summary_no_key">%1$s, %2$s, %3$d soru, cevap anahtarı eksik</string>
     <string name="library_book_meta_subtitle">%1$s • %2$d soru • %3$s</string>
@@ -132,7 +134,7 @@
     <string name="library_import_progress_label">%%%1$d tamamlandı, %2$d. sayfa işleniyor</string>
     <string name="library_import_completed">%1$s başarıyla eklendi.</string>
     <string name="library_import_failed">Kitap içe aktarılamadı: %1$s</string>
-    <string name="library_unsupported_format">Desteklenmeyen dosya türü. Lütfen PDF, DOCX, EPUB veya TXT dosyası seçin.</string>
+    <string name="library_unsupported_format">Desteklenmeyen dosya türü. Lütfen PDF, DOCX, EPUB, TXT, ses (MP3, M4A, WAV, OGG, AAC) veya ZIP dosyası seçin.</string>
     <string name="library_file_copy_error">Dosya güvenli çalışma alanına kopyalanamadı. Lütfen dosyayı tekrar seçin.</string>
     <string name="library_book_renamed">Kitap adı güncellendi.</string>
     <string name="library_book_deleted">Kitap silindi.</string>
@@ -366,7 +368,7 @@
     <string name="settings_negative_stem_desc">Değildir, yanlıştır, söylenemez gibi köklerin başına &quot;Dikkat, olumsuz soru&quot; uyarısı ekler.</string>
 
     <string name="settings_section_ai">8. Yapay Zeka (API Anahtarı) Ayarları</string>
-    <string name="settings_ai_info">Cihaz içi motor ücretsiz ve çevrimdışı çalışır. Kendi API anahtarınızı eklediğinizde 2–3 sayfalık paketlerle multimodal PDF ayrıştırma, görsel betimleme ve adım adım sesli çözüm açıklaması kazanırsınız. Anahtarınız yalnızca cihazınızda şifrelenerek saklanır.</string>
+    <string name="settings_ai_info">Cihaz içi motor PDF, Word, EPUB ve metin dosyalarında ücretsiz ve çevrimdışı çalışır. Kendi API anahtarınızı eklediğinizde 2–3 sayfalık paketlerle multimodal PDF ayrıştırma, görsel betimleme ve adım adım sesli çözüm açıklaması kazanırsınız. Sesli test kitapları (MP3, M4A, WAV, OGG, AAC ve ZIP) için Gemini veya OpenAI anahtarı gerekir. Anahtarınız yalnızca cihazınızda şifrelenerek saklanır.</string>
     <string name="settings_select_provider_click">%1$s sağlayıcısını seç</string>
     <string name="settings_ai_key_label">API Anahtarı (%1$s)</string>
     <string name="settings_ai_key_saved">API anahtarı güvenli olarak kaydedildi.</string>
@@ -401,6 +403,7 @@
     <string name="pane_import_report">Kitap ayrıştırma özet raporu penceresi</string>
     <string name="import_report_title">Ayrıştırma Raporu</string>
     <string name="import_report_summary_line">%1$d sayfa tarandı • Yöntem: %2$s</string>
+    <string name="import_report_audio_summary_line">%1$d ses dosyası dinlendi • Yöntem: %2$s</string>
     <string name="import_report_ocr_line">Çevrimdışı Türkçe OCR kullanılan sayfa: %1$d</string>
     <string name="import_report_sections_heading">Bulunan Bölümler ve Soru Sayıları</string>
     <string name="import_report_section_question_row">%1$s: %2$d soru</string>
@@ -415,6 +418,11 @@
     <string name="import_report_open_book_click">Ayrıştırılan kitabı hemen aç</string>
     <string name="import_method_local">Cihaz İçi Motor</string>
     <string name="import_method_local_with_ocr">Cihaz İçi Motor + Çevrimdışı OCR (%1$d sayfa)</string>
+    <string name="action_read_audio_transcript">Ses Transkriptini Oku</string>
+    <string name="book_detail_read_transcript_click">%1$s bölümünün ses transkriptini aç</string>
+    <string name="book_detail_audio_transcripts_button">Ses Transkriptini Oku</string>
+    <string name="book_detail_audio_transcripts_click">Sesli kitaptan çıkarılan tam metin transkriptini oku</string>
+    <string name="pane_audio_transcript_picker">Ses transkripti bölüm seçimi penceresi</string>
 
     <!-- Hedef Sınav İsimleri -->
     <string name="exam_ekpss">EKPSS</string>
